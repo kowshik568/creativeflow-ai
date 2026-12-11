@@ -1,0 +1,145 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Manrope", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --color-obsidian: #06070B;
+  --color-sidebar: #0B0E16;
+  --color-surface: #111622;
+  --color-surface-elevated: #171D2C;
+  --color-border-subtle: #1D2433;
+  --color-text-primary: #F4F6FA;
+  --color-text-secondary: #8E98AC;
+  --color-accent-blue: #6C8DFF;
+  --color-accent-violet: #9B85FF;
+  --color-semantic-success: #5CC99A;
+  --color-semantic-error: #F07878;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+    background-color: #06070B;
+    color: #F4F6FA;
+    font-family: var(--font-sans);
+    letter-spacing: 0.005em;
+  }
+
+  /* Refined deep-space scrollbars */
+  ::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background: #1D2433;
+    border-radius: 3px;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background: #2C364C;
+  }
+
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]) {
+    cursor: pointer;
+  }
+}
+
+/* Extremely subtle deep-space starfield texture for selected canvas backdrops */
+.space-starfield {
+  background-image:
+    radial-gradient(1px 1px at 14% 22%, rgba(244, 246, 250, 0.24), transparent),
+    radial-gradient(1px 1px at 31% 68%, rgba(122, 162, 255, 0.22), transparent),
+    radial-gradient(1px 1px at 58% 16%, rgba(244, 246, 250, 0.18), transparent),
+    radial-gradient(1.2px 1.2px at 78% 36%, rgba(155, 133, 255, 0.22), transparent),
+    radial-gradient(1px 1px at 87% 74%, rgba(244, 246, 250, 0.16), transparent),
+    radial-gradient(1px 1px at 22% 84%, rgba(244, 246, 250, 0.14), transparent),
+    radial-gradient(1px 1px at 66% 62%, rgba(108, 141, 255, 0.18), transparent),
+    radial-gradient(1px 1px at 44% 41%, rgba(244, 246, 250, 0.14), transparent);
+  background-size: 560px 380px;
+}
+
+/* Restrained zenith atmospheric horizon glow */
+.space-horizon-glow {
+  background-image:
+    radial-gradient(ellipse 68% 36% at 50% 0%, rgba(108, 141, 255, 0.085), transparent 72%),
+    radial-gradient(ellipse 42% 24% at 50% 0%, rgba(155, 133, 255, 0.045), transparent 65%);
+}
+
+/* Fine astronomical coordinate grid with very low contrast */
+.space-celestial-grid {
+  background-image:
+    linear-gradient(to right, rgba(108, 141, 255, 0.04) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(108, 141, 255, 0.04) 1px, transparent 1px),
+    radial-gradient(1px 1px at 14% 22%, rgba(244, 246, 250, 0.22), transparent),
+    radial-gradient(1px 1px at 31% 68%, rgba(122, 162, 255, 0.2), transparent),
+    radial-gradient(1.2px 1.2px at 78% 36%, rgba(155, 133, 255, 0.2), transparent),
+    radial-gradient(1px 1px at 66% 62%, rgba(108, 141, 255, 0.16), transparent);
+  background-size:
+    64px 64px,
+    64px 64px,
+    560px 380px,
+    560px 380px,
+    560px 380px,
+    560px 380px;
+}
+
+@keyframes activity-shimmer {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(250%);
+  }
+}
+
+@keyframes orbit-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes orbit-spin-reverse {
+  from {
+    transform: rotate(360deg);
+  }
+  to {
+    transform: rotate(0deg);
+  }
+}
+
+.animate-activity-rail {
+  animation: activity-shimmer 1.8s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+.animate-orbit-slow {
+  animation: orbit-spin 28s linear infinite;
+}
+
+.animate-orbit-active {
+  animation: orbit-spin 4.5s linear infinite;
+}
+
+.animate-orbit-reverse {
+  animation: orbit-spin-reverse 36s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-activity-rail,
+  .animate-orbit-slow,
+  .animate-orbit-active,
+  .animate-orbit-reverse {
+    animation: none;
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "name": "CREATIVEFLOW",
+  "description": "An intelligent AI creative workspace for natural-language image and video generation powered by the fal Agent SDK.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

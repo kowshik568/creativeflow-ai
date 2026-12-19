@@ -72,9 +72,9 @@ export function ConversationList({
   if (conversations.length === 0) {
     return (
       <div className="px-3 py-6 text-center">
-        <p className="text-xs text-[#697389]">No sessions yet.</p>
-        <p className="mt-1 text-[11px] text-[#545E73]">
-          Start a prompt to save it here.
+        <p className="text-xs text-[#71717A]">No boards yet.</p>
+        <p className="mt-1 text-[11px] text-[#52525B]">
+          Send a prompt to start a board.
         </p>
       </div>
     );
@@ -83,7 +83,7 @@ export function ConversationList({
   if (groups.length === 0) {
     return (
       <div className="px-3 py-6 text-center">
-        <p className="text-xs text-[#697389]">
+        <p className="text-xs text-[#71717A]">
           No matches for &ldquo;{searchQuery}&rdquo;
         </p>
       </div>
@@ -94,7 +94,7 @@ export function ConversationList({
     <div className="space-y-4">
       {groups.map((group) => (
         <div key={group.label}>
-          <p className="mb-1.5 px-2.5 text-[11px] font-medium text-[#697389]">
+          <p className="mb-1.5 px-2.5 text-[11px] font-medium text-[#71717A]">
             {group.label}
           </p>
           <ul className="space-y-0.5">
@@ -111,7 +111,7 @@ export function ConversationList({
                         e.preventDefault();
                         commitRename(conv.id);
                       }}
-                      className="flex items-center gap-1 rounded-lg border border-[#6C8DFF]/60 bg-[#111624] px-2 py-1"
+                      className="flex items-center gap-1 rounded-lg border border-[#3B82F6]/60 bg-[#18181B] px-2 py-1"
                     >
                       <input
                         ref={inputRef}
@@ -121,13 +121,13 @@ export function ConversationList({
                         onKeyDown={(e) => {
                           if (e.key === 'Escape') setEditingId(null);
                         }}
-                        aria-label="Rename conversation"
-                        className="min-w-0 flex-1 bg-transparent text-xs text-[#F4F6FA] focus:outline-none"
+                        aria-label="Rename board"
+                        className="min-w-0 flex-1 bg-transparent text-xs text-[#F4F4F5] focus:outline-none"
                       />
                       <button
                         type="submit"
                         aria-label="Save title"
-                        className="rounded p-1 text-[#5CC99A] hover:bg-[#171E30]"
+                        className="rounded p-1 text-[#5CC99A] hover:bg-white/[0.06] transition-colors duration-150"
                       >
                         <Check className="h-3.5 w-3.5" />
                       </button>
@@ -135,28 +135,28 @@ export function ConversationList({
                         type="button"
                         onClick={() => setEditingId(null)}
                         aria-label="Cancel rename"
-                        className="rounded p-1 text-[#8E98AC] hover:bg-[#171E30]"
+                        className="rounded p-1 text-[#A1A1AA] hover:bg-white/[0.06] transition-colors duration-150"
                       >
                         <X className="h-3.5 w-3.5" />
                       </button>
                     </form>
                   ) : (
                     <div
-                      className={`group flex items-center gap-1.5 rounded-lg pr-1 transition-colors ${
+                      className={`group flex items-center gap-1.5 rounded-lg pr-1 transition-colors duration-150 ${
                         isActive
-                          ? 'bg-[#161D30] text-[#F4F6FA]'
-                          : 'text-[#8E98AC] hover:bg-[#111622] hover:text-[#F4F6FA]'
+                          ? 'bg-white/[0.07] text-[#F4F4F5]'
+                          : 'text-[#A1A1AA] hover:bg-white/[0.04] hover:text-[#F4F4F5]'
                       }`}
                     >
                       <button
                         type="button"
                         onClick={() => onSelect(conv.id)}
-                        className="flex min-w-0 flex-1 flex-col items-start rounded-lg px-2.5 py-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#6C8DFF]"
+                        className="flex min-w-0 flex-1 flex-col items-start rounded-lg px-2.5 py-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#3B82F6]"
                       >
                         <span className="w-full truncate text-[13px] font-medium leading-snug">
                           {conv.title}
                         </span>
-                        <span className="mt-0.5 font-mono text-[10.5px] tabular-nums text-[#697389]">
+                        <span className="mt-0.5 font-mono text-[10.5px] tabular-nums text-[#71717A]">
                           {formatRelativeTime(conv.updatedAt)}
                         </span>
                       </button>
@@ -170,7 +170,7 @@ export function ConversationList({
                         }}
                         aria-label={`Actions for ${conv.title}`}
                         aria-expanded={isMenuOpen}
-                        className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-[#8E98AC] transition-opacity hover:bg-[#222B3F] hover:text-[#F4F6FA] ${
+                        className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-[#A1A1AA] transition-all duration-150 hover:bg-white/[0.08] hover:text-[#F4F4F5] ${
                           isMenuOpen || isActive
                             ? 'opacity-100'
                             : 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100'
@@ -185,12 +185,12 @@ export function ConversationList({
                     <div
                       ref={menuRef}
                       role="menu"
-                      className="absolute right-1 top-10 z-30 w-40 rounded-lg border border-[#232D44] bg-[#0D111C] p-1 shadow-[0_14px_36px_rgba(0,0,0,0.65)]"
+                      className="absolute right-1 top-10 z-30 w-40 rounded-lg border border-white/[0.08] bg-[#111114] p-1 shadow-[0_14px_36px_rgba(0,0,0,0.7)]"
                     >
                       {confirmDeleteId === conv.id ? (
                         <div className="space-y-1.5 p-1.5">
                           <p className="text-[11px] text-[#F07878]">
-                            Delete this project?
+                            Delete this board?
                           </p>
                           <div className="flex items-center gap-1.5">
                             <button
@@ -200,14 +200,14 @@ export function ConversationList({
                                 setConfirmDeleteId(null);
                                 onDelete(conv.id);
                               }}
-                              className="flex-1 rounded bg-[#F07878] px-2 py-1 text-[11px] font-semibold text-[#06070B] hover:bg-[#F48F8F]"
+                              className="flex-1 rounded bg-[#F07878] px-2 py-1 text-[11px] font-semibold text-[#09090B] hover:bg-[#F48F8F] transition-colors duration-150"
                             >
                               Delete
                             </button>
                             <button
                               type="button"
                               onClick={() => setConfirmDeleteId(null)}
-                              className="rounded border border-[#242F46] px-2 py-1 text-[11px] text-[#8E98AC] hover:text-[#F4F6FA]"
+                              className="rounded border border-white/[0.12] px-2 py-1 text-[11px] text-[#A1A1AA] hover:text-[#F4F4F5] transition-colors duration-150"
                             >
                               Cancel
                             </button>
@@ -219,16 +219,16 @@ export function ConversationList({
                             type="button"
                             role="menuitem"
                             onClick={() => startRename(conv)}
-                            className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-xs text-[#DCE2EE] hover:bg-[#171E30] hover:text-[#F4F6FA]"
+                            className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-xs text-[#E4E4E7] hover:bg-white/[0.06] hover:text-[#F4F4F5] transition-colors duration-150"
                           >
-                            <Pencil className="h-3.5 w-3.5 text-[#8E98AC]" />
+                            <Pencil className="h-3.5 w-3.5 text-[#A1A1AA]" />
                             Rename
                           </button>
                           <button
                             type="button"
                             role="menuitem"
                             onClick={() => setConfirmDeleteId(conv.id)}
-                            className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-xs text-[#F07878] hover:bg-[#F07878]/10"
+                            className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-xs text-[#F07878] hover:bg-[#F07878]/10 transition-colors duration-150"
                           >
                             <Trash2 className="h-3.5 w-3.5" />
                             Delete

@@ -47,14 +47,14 @@ function ApprovalCard({
   onSubmitAnswer: (id: string, answer: AgentAnswerPayload) => void;
 }) {
   return (
-    <div className="rounded-xl border border-[#24304B] bg-[#0E1320] p-4 shadow-[0_0_24px_rgba(108,141,255,0.06)]">
+    <div className="rounded-xl border border-white/[0.08] bg-[#111114] p-4">
       <div className="flex items-start gap-3">
-        <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-[#6C8DFF]" />
+        <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-[#60A5FA]" />
         <div className="flex-1 min-w-0">
-          <p className="text-sm font-medium text-[#F4F6FA]">
+          <p className="text-sm font-medium text-[#F4F4F5]">
             Approval required
           </p>
-          <p className="mt-1 text-sm leading-relaxed text-[#8E98AC]">
+          <p className="mt-1 text-sm leading-relaxed text-[#A1A1AA]">
             {input.prompt}
           </p>
           <div className="mt-4 flex flex-wrap items-center gap-2.5">
@@ -68,7 +68,7 @@ function ApprovalCard({
                     decision: 'approve',
                   })
                 }
-                className="inline-flex items-center gap-1.5 rounded-lg bg-[#6C8DFF] px-3.5 py-2 text-xs font-semibold text-[#06070B] hover:bg-[#7FA0FF] transition-colors disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[#3B82F6] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#2563EB] transition-colors duration-150 disabled:opacity-50"
               >
                 <Check className="h-3.5 w-3.5" />
                 Approve and continue
@@ -84,7 +84,7 @@ function ApprovalCard({
                     decision: 'reject',
                   })
                 }
-                className="inline-flex items-center gap-1.5 rounded-lg border border-[#1D2433] bg-[#141A29] px-3.5 py-2 text-xs font-medium text-[#F4F6FA] hover:border-[#324163] transition-colors disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.08] bg-[#18181B] px-3.5 py-2 text-xs font-medium text-[#F4F4F5] hover:border-white/[0.16] hover:bg-[#27272A] transition-colors duration-150 disabled:opacity-50"
               >
                 <X className="h-3.5 w-3.5" />
                 Decline
@@ -158,16 +158,16 @@ function ClarificationCard({
   return (
     <form
       onSubmit={handleSubmit}
-      className="rounded-xl border border-[#24304B] bg-[#0E1320] p-4 shadow-[0_0_24px_rgba(108,141,255,0.06)]"
+      className="rounded-xl border border-white/[0.08] bg-[#111114] p-4"
     >
       <div className="flex items-start gap-2.5">
-        <HelpCircle className="mt-0.5 h-4 w-4 shrink-0 text-[#6C8DFF]" />
+        <HelpCircle className="mt-0.5 h-4 w-4 shrink-0 text-[#60A5FA]" />
         <div className="flex-1 min-w-0">
-          <p className="text-sm font-medium text-[#F4F6FA]">
+          <p className="text-sm font-medium text-[#F4F4F5]">
             Quick clarification
           </p>
           {input.prompt && (
-            <p className="mt-0.5 text-xs leading-relaxed text-[#8E98AC]">
+            <p className="mt-0.5 text-xs leading-relaxed text-[#A1A1AA]">
               {input.prompt}
             </p>
           )}
@@ -179,7 +179,7 @@ function ClarificationCard({
           const picked = selectedOptions[q.id] ?? [];
           return (
             <div key={q.id} className="space-y-2">
-              <p className="text-[13.5px] font-medium text-[#F4F6FA]">
+              <p className="text-[13.5px] font-medium text-[#F4F4F5]">
                 {q.text}
               </p>
               {q.options.length > 0 && (
@@ -193,15 +193,15 @@ function ClarificationCard({
                         disabled={disabled}
                         onClick={() => toggleOption(q.id, opt.id, q.multiple)}
                         aria-pressed={isSelected}
-                        className={`flex flex-col rounded-lg border px-3 py-2.5 text-left transition-colors ${
+                        className={`flex flex-col rounded-lg border px-3 py-2.5 text-left transition-colors duration-150 ${
                           isSelected
-                            ? 'border-[#6C8DFF] bg-[#6C8DFF]/12 text-[#F4F6FA]'
-                            : 'border-[#1D2433] bg-[#131928] text-[#DCE2EE] hover:border-[#324163]'
+                            ? 'border-[#3B82F6] bg-[#3B82F6]/12 text-[#F4F4F5]'
+                            : 'border-white/[0.08] bg-[#18181B] text-[#E4E4E7] hover:border-white/[0.16]'
                         }`}
                       >
                         <span className="text-xs font-medium">{opt.label}</span>
                         {opt.description && (
-                          <span className="mt-0.5 text-[11px] text-[#8E98AC]">
+                          <span className="mt-0.5 text-[11px] text-[#A1A1AA]">
                             {opt.description}
                           </span>
                         )}
@@ -221,7 +221,7 @@ function ClarificationCard({
                     }))
                   }
                   placeholder="Or specify custom creative direction..."
-                  className="w-full rounded-lg border border-[#1D2433] bg-[#080B12] px-3 py-2 text-xs text-[#F4F6FA] placeholder-[#697389] focus:border-[#6C8DFF] focus:outline-none"
+                  className="w-full rounded-lg border border-white/[0.08] bg-[#09090B] px-3 py-2 text-xs text-[#F4F4F5] placeholder-[#71717A] focus:border-[#3B82F6] focus:ring-1 focus:ring-[#3B82F6]/40 focus:outline-none"
                 />
               )}
             </div>
@@ -233,7 +233,7 @@ function ClarificationCard({
         <button
           type="submit"
           disabled={!canSubmit || disabled}
-          className="inline-flex items-center gap-1.5 rounded-lg bg-[#6C8DFF] px-4 py-2 text-xs font-semibold text-[#06070B] hover:bg-[#7FA0FF] transition-colors disabled:cursor-not-allowed disabled:opacity-40"
+          className="inline-flex items-center gap-1.5 rounded-lg bg-[#3B82F6] px-4 py-2 text-xs font-semibold text-white hover:bg-[#2563EB] transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-40"
         >
           Continue generation
         </button>

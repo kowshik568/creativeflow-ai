@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  buildMediaDownloadHref,
   buildSceneItemsFromMessage,
   deriveActivityStage,
   extractIntermediateMediaArtifacts,
@@ -8,6 +9,8 @@ import {
   generateConversationTitle,
   getAssetFileExtension,
   groupConversationsByDate,
+  isLocalMediaUrl,
+  isPollinationsAsset,
   isRealFalArtifactId,
   validateAttachmentFile,
   validateSafeMediaUrl,
@@ -384,4 +387,26 @@ test('isRealFalArtifactId rejects client/fallback IDs and accepts real fal artif
   assert.equal(isRealFalArtifactId('att_1234'), false);
   assert.equal(isRealFalArtifactId('ref_999'), false);
   assert.equal(isRealFalArtifactId('art_0'), false);
+});
+
+test('local media URL validation, download links, and Pollinations asset detection work cleanly', () => {
+  assert.equal(isLocalMediaUrl('/api/media/local/lm_abc123def'), true);
+  assert.equal(isLocalMediaUrl('/api/media/local/../secret'), false);
+  assert.equal(isLocalMediaUrl('https://v3b.fal.media/files/a.png'), false);
+
+  assert.equal(validateSafeMediaUrl('/api/media/local/lm_abc123def'), true);
+  assert.equal(validateSafeMediaUrl('/api/media/local/../secret'), false);
+
+  assert.equal(
+    buildMediaDownloadHref('/api/media/local/lm_abc123def', 'frame.png'),
+    '/api/media/local/lm_abc123def?download=1&filename=frame.png',
+  );
+  assert.equal(
+    buildMediaDownloadHref('https://v3b.fal.media/files/a.png', 'frame.png'),
+    '/api/media/download?url=https%3A%2F%2Fv3b.fal.media%2Ffiles%2Fa.png&filename=frame.png',
+  );
+
+  assert.equal(isPollinationsAsset({ provider: 'pollinations' }), true);
+  assert.equal(isPollinationsAsset({ model: 'pollinations/flux' }), true);
+  assert.equal(isPollinationsAsset({ model: 'fal-ai/flux/schnell' }), false);
 });

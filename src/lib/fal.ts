@@ -9,14 +9,25 @@ import type {
   AgentPendingInput,
   AgentPlanSnapshot,
   AgentSnapshot,
+  AspectRatioOption,
   FalConnectionStatus,
+  FalExecutionMode,
   FalLiveProbeOutcome,
   FalRuntimeDiagnostics,
+  GenerationMode,
 } from '../types/agent';
 
 export const FAL_SDK_NAME = '@fal-ai/client';
 export const FAL_SDK_VERSION = '1.11.0-alpha.4';
 export const FAL_ENGINE_LABEL = 'Official fal Agent';
+export const FAL_DIRECT_ENGINE_LABEL = 'Official fal Direct API';
+
+export const FAL_DIRECT_ENDPOINTS = {
+  textToImage: 'fal-ai/flux/schnell',
+  imageToImage: 'fal-ai/flux/dev/image-to-image',
+  textToVideo: 'fal-ai/minimax/video-01',
+  imageToVideo: 'fal-ai/kling-video/v1.6/standard/image-to-video',
+} as const;
 
 export const ALLOWED_UPLOAD_MIME_TYPES = new Set([
   'image/png',
@@ -29,12 +40,13 @@ export const MAX_UPLOAD_BYTES = 10 * 1024 * 1024; // 10 MB
 
 const PLACEHOLDER_KEY_PATTERN = /^(your[_-]?fal[_-]?api[_-]?key|my[_-]?fal[_-]?key|your[_-]?api[_-]?key|changeme|placeholder)$/i;
 
-export function getRawFalKey(): string {
-  return process.env.FAL_KEY?.trim() ?? '';
+export function getRawFalKey(overrideKey?: string): string {
+  const candidate = typeof overrideKey === 'string' ? overrideKey : process.env.FAL_KEY;
+  return candidate?.trim() ?? '';
 }
 
-export function isFalKeyMalformed(): boolean {
-  const key = getRawFalKey();
+export function isFalKeyMalformed(overrideKey?: string): boolean {
+  const key = getRawFalKey(overrideKey);
   if (!key) return false;
   if (PLACEHOLDER_KEY_PATTERN.test(key)) return false;
   if (key.length < 8) return true;
@@ -49,8 +61,8 @@ export function isFalKeyMalformed(): boolean {
   return false;
 }
 
-export function isFalConfigured(): boolean {
-  const key = getRawFalKey();
+export function isFalConfigured(overrideKey?: string): boolean {
+  const key = getRawFalKey(overrideKey);
   return Boolean(key && key.length >= 8 && !PLACEHOLDER_KEY_PATTERN.test(key));
 }
 
@@ -111,16 +123,18 @@ export function getFalStatusMeta(status: FalConnectionStatus): {
   }
 }
 
-export function getServerFalClient() {
-  const apiKey = getRawFalKey();
+export function getServerFalClient(overrideKey?: string) {
+  const apiKey = getRawFalKey(overrideKey);
   if (!apiKey || PLACEHOLDER_KEY_PATTERN.test(apiKey)) {
     throw new FalConfigError(
       'FAL_KEY is not configured on the server. Add a fal API key with the AGENT permission preset to your environment variables and restart the server.',
     );
   }
-  if (isFalKeyMalformed()) {
+  if (isFalKeyMalformed(overrideKey)) {
     throw new FalMalformedKeyError(
-      'FAL_KEY appears malformed (too short, contains whitespace, or is wrapped in literal quotes). Update FAL_KEY in your Secrets panel and restart the server.',
+      overrideKey
+        ? 'Your custom fal.ai API key appears malformed (expected format key_id:key_secret with no spaces or quotes).'
+        : 'FAL_KEY appears malformed (too short, contains whitespace, or is wrapped in literal quotes). Update FAL_KEY in your Secrets panel and restart the server.',
     );
   }
 
@@ -149,9 +163,20 @@ export class FalMalformedKeyError extends Error {
   }
 }
 
+export function deriveExecutionMode(
+  connectionStatus: FalConnectionStatus,
+  configured: boolean,
+): FalExecutionMode {
+  if (connectionStatus === 'CONNECTED') return 'agent';
+  if (connectionStatus === 'INSUFFICIENT_PERMISSIONS' && configured) return 'direct';
+  return 'unavailable';
+}
+
 export interface FalConnectionProbe {
   configured: boolean;
   connectionStatus: FalConnectionStatus;
+  executionMode: FalExecutionMode;
+  directFallbackActive: boolean;
   statusLabel: string;
   errorCategory: string | null;
   authError: string | null;
@@ -169,8 +194,8 @@ let cachedProbeKeyFingerprint: string | null = null;
 let previousProbeKeyFingerprint: string | null = null;
 let probeCount = 0;
 
-function getFalKeyFingerprint(): string {
-  const key = getRawFalKey();
+function getFalKeyFingerprint(overrideKey?: string): string {
+  const key = getRawFalKey(overrideKey);
   if (!key) return '';
   return createHash('sha256').update(key).digest('hex');
 }
@@ -226,9 +251,12 @@ function buildProbeResult(
     liveOutcome,
     probeCount: diag?.probeCount ?? probeCount,
   };
+  const executionMode = deriveExecutionMode(connectionStatus, configured);
   return {
     configured,
     connectionStatus,
+    executionMode,
+    directFallbackActive: executionMode === 'direct',
     statusLabel: meta.statusLabel,
     errorCategory: meta.errorCategory,
     authError,
@@ -271,6 +299,18 @@ export function recordFalAuthStatus(
   previousProbeKeyFingerprint = currentFingerprint;
 }
 
+export function getCachedFalProbe(): FalConnectionProbe | null {
+  const currentFingerprint = getFalKeyFingerprint();
+  if (
+    cachedProbe &&
+    cachedProbeKeyFingerprint === currentFingerprint &&
+    Date.now() - cachedProbe.checkedAt < PROBE_CACHE_TTL_MS
+  ) {
+    return cachedProbe;
+  }
+  return null;
+}
+
 export function resetFalAuthProbeCache(): void {
   cachedProbe = null;
   cachedProbeKeyFingerprint = null;
@@ -285,16 +325,20 @@ export function resetFalAuthProbeCache(): void {
  */
 export async function probeFalConnection(options?: {
   force?: boolean;
+  overrideKey?: string;
 }): Promise<FalConnectionProbe> {
-  const rawKey = getRawFalKey();
-  const currentFingerprint = getFalKeyFingerprint();
+  const usingOverride = typeof options?.overrideKey === 'string' && options.overrideKey.trim().length > 0;
+  const overrideKey = usingOverride ? options!.overrideKey!.trim() : undefined;
+  const rawKey = getRawFalKey(overrideKey);
+  const currentFingerprint = getFalKeyFingerprint(overrideKey);
   const configChanged =
+    !usingOverride &&
     previousProbeKeyFingerprint !== null &&
     previousProbeKeyFingerprint !== currentFingerprint;
   const dotEnvFilePresent = isDotEnvFilePresent();
 
-  if (!isFalConfigured()) {
-    probeCount += 1;
+  if (!isFalConfigured(overrideKey)) {
+    if (!usingOverride) probeCount += 1;
     const result = buildProbeResult(false, 'NOT_CONFIGURED', null, null, null, {
       falKeyPresent: Boolean(rawKey),
       dotEnvFilePresent,
@@ -303,18 +347,22 @@ export async function probeFalConnection(options?: {
       liveOutcome: 'not_sent',
       probeCount,
     });
-    cachedProbe = result;
-    cachedProbeKeyFingerprint = currentFingerprint;
-    previousProbeKeyFingerprint = currentFingerprint;
+    if (!usingOverride) {
+      cachedProbe = result;
+      cachedProbeKeyFingerprint = currentFingerprint;
+      previousProbeKeyFingerprint = currentFingerprint;
+    }
     return result;
   }
 
-  if (isFalKeyMalformed()) {
-    probeCount += 1;
+  if (isFalKeyMalformed(overrideKey)) {
+    if (!usingOverride) probeCount += 1;
     const result = buildProbeResult(
       true,
       'INVALID_KEY',
-      'FAL_KEY is malformed (contains unexpected whitespace, quotes, or is too short).',
+      usingOverride
+        ? 'Your custom fal.ai API key is malformed (expected key_id:key_secret with no spaces or quotes).'
+        : 'FAL_KEY is malformed (contains unexpected whitespace, quotes, or is too short).',
       401,
       null,
       {
@@ -326,13 +374,16 @@ export async function probeFalConnection(options?: {
         probeCount,
       },
     );
-    cachedProbe = result;
-    cachedProbeKeyFingerprint = currentFingerprint;
-    previousProbeKeyFingerprint = currentFingerprint;
+    if (!usingOverride) {
+      cachedProbe = result;
+      cachedProbeKeyFingerprint = currentFingerprint;
+      previousProbeKeyFingerprint = currentFingerprint;
+    }
     return result;
   }
 
   if (
+    !usingOverride &&
     !options?.force &&
     cachedProbe &&
     cachedProbe.configured &&
@@ -348,11 +399,11 @@ export async function probeFalConnection(options?: {
     };
   }
 
-  probeCount += 1;
+  if (!usingOverride) probeCount += 1;
   let clientInitialized = false;
   let timeoutId: ReturnType<typeof setTimeout> | undefined;
   try {
-    const client = getServerFalClient();
+    const client = getServerFalClient(overrideKey);
     clientInitialized = true;
     const timeoutPromise = new Promise<never>((_, reject) => {
       timeoutId = setTimeout(() => {
@@ -373,12 +424,14 @@ export async function probeFalConnection(options?: {
       liveOutcome: 'success',
       probeCount,
     });
-    cachedProbe = result;
-    cachedProbeKeyFingerprint = currentFingerprint;
-    previousProbeKeyFingerprint = currentFingerprint;
+    if (!usingOverride) {
+      cachedProbe = result;
+      cachedProbeKeyFingerprint = currentFingerprint;
+      previousProbeKeyFingerprint = currentFingerprint;
+    }
     return result;
   } catch (error) {
-    const formatted = formatAgentError(error);
+    const formatted = formatAgentError(error, overrideKey);
     const result = buildProbeResult(
       formatted.connectionStatus !== 'NOT_CONFIGURED',
       formatted.connectionStatus,
@@ -398,9 +451,11 @@ export async function probeFalConnection(options?: {
         probeCount,
       },
     );
-    cachedProbe = result;
-    cachedProbeKeyFingerprint = currentFingerprint;
-    previousProbeKeyFingerprint = currentFingerprint;
+    if (!usingOverride) {
+      cachedProbe = result;
+      cachedProbeKeyFingerprint = currentFingerprint;
+      previousProbeKeyFingerprint = currentFingerprint;
+    }
     return result;
   } finally {
     if (timeoutId !== undefined) {
@@ -1002,8 +1057,22 @@ export function serializeAgentResponseView(raw: unknown): AgentSnapshot {
   };
 }
 
-function redactSecretLikeTokens(raw: string): string {
-  return raw
+export function redactSecretLikeTokens(raw: string, extraSecret?: string): string {
+  let redacted = raw;
+  const secretsToScrub = [process.env.FAL_KEY?.trim(), extraSecret?.trim()];
+  for (const activeKey of secretsToScrub) {
+    if (activeKey && activeKey.length >= 6) {
+      redacted = redacted.split(activeKey).join('[REDACTED]');
+      const colonIdx = activeKey.indexOf(':');
+      if (colonIdx > 0) {
+        const secretPart = activeKey.slice(colonIdx + 1).trim();
+        if (secretPart.length >= 6) {
+          redacted = redacted.split(secretPart).join('[REDACTED]');
+        }
+      }
+    }
+  }
+  return redacted
     .replace(
       /\b(Key|Bearer)\s+(?:[A-Za-z0-9_-]{8,}:[A-Za-z0-9_-]{8,}|[A-Za-z0-9_.-]{24,})\b/gi,
       '$1 [REDACTED]',
@@ -1014,11 +1083,135 @@ function redactSecretLikeTokens(raw: string): string {
     );
 }
 
+function formatValidationDetailList(detail: unknown): string | null {
+  if (typeof detail === 'string' && detail.trim()) {
+    return detail.trim();
+  }
+  if (!Array.isArray(detail) || detail.length === 0) return null;
+  const parts: string[] = [];
+  for (const item of detail.slice(0, 4)) {
+    if (!item || typeof item !== 'object') continue;
+    const rec = item as Record<string, unknown>;
+    const msg = typeof rec.msg === 'string' ? rec.msg.trim() : '';
+    const locArr = Array.isArray(rec.loc)
+      ? rec.loc.filter((seg) => seg !== 'body').map(String)
+      : [];
+    const loc = locArr.join('.');
+    if (loc && msg) {
+      parts.push(`${loc}: ${msg}`);
+    } else if (msg) {
+      parts.push(msg);
+    }
+  }
+  return parts.length > 0 ? parts.join('; ') : null;
+}
+
+function collectErrorChain(error: unknown, maxDepth = 8): Array<Record<string, unknown>> {
+  const chain: Array<Record<string, unknown>> = [];
+  const seen = new Set<unknown>();
+  let current: unknown = error;
+  for (let i = 0; i < maxDepth && current && typeof current === 'object'; i++) {
+    if (seen.has(current)) break;
+    seen.add(current);
+    const rec = current as Record<string, unknown>;
+    chain.push(rec);
+    current = rec.cause;
+  }
+  return chain;
+}
+
+function extractUpstreamErrorDetail(error: unknown): {
+  detail: string | null;
+  requestId: string | null;
+} {
+  const chain = collectErrorChain(error);
+  let requestId: string | null = null;
+  let detail: string | null = null;
+
+  for (const node of chain) {
+    if (!requestId && typeof node.requestId === 'string' && node.requestId.trim()) {
+      requestId = node.requestId.trim();
+    }
+    if (!detail && node.body) {
+      const body = node.body;
+      if (typeof body === 'string' && body.trim()) {
+        detail = body.trim().slice(0, 500);
+      } else if (typeof body === 'object') {
+        const b = body as Record<string, unknown>;
+        const fromDetail = formatValidationDetailList(b.detail);
+        const nestedErr =
+          b.error && typeof b.error === 'object'
+            ? (b.error as Record<string, unknown>)
+            : null;
+        if (fromDetail) {
+          detail = fromDetail.slice(0, 500);
+        } else if (nestedErr && typeof nestedErr.message === 'string' && nestedErr.message.trim()) {
+          detail = nestedErr.message.trim().slice(0, 500);
+        } else if (typeof b.message === 'string' && b.message.trim()) {
+          detail = b.message.trim().slice(0, 500);
+        } else if (typeof b.error === 'string' && b.error.trim()) {
+          detail = b.error.trim().slice(0, 500);
+        }
+      }
+    }
+    if (requestId && detail) break;
+  }
+
+  return { detail, requestId };
+}
+
+function isInsufficientBalanceDetail(text: string): boolean {
+  const lower = text.toLowerCase();
+  return (
+    lower.includes('exhausted balance') ||
+    lower.includes('insufficient balance') ||
+    lower.includes('insufficient credit') ||
+    lower.includes('insufficient funds') ||
+    lower.includes('user is locked') ||
+    lower.includes('top up') ||
+    lower.includes('billing') ||
+    lower.includes('payment required')
+  );
+}
+
+/**
+ * Emits structured server-side error diagnostics with FAL_KEY and token material redacted.
+ */
+export function logFalServerError(params: {
+  route: string;
+  executionMode: FalExecutionMode;
+  endpointId?: string;
+  formatted: {
+    code: string;
+    message: string;
+    status: number;
+    httpStatus: number | null;
+    connectionStatus: FalConnectionStatus;
+  };
+  error?: unknown;
+}): void {
+  const { requestId } = extractUpstreamErrorDetail(params.error);
+  const entry = {
+    level: 'error',
+    source: 'creativeflow.fal',
+    ts: new Date().toISOString(),
+    route: params.route,
+    executionMode: params.executionMode,
+    endpointId: params.endpointId ?? null,
+    code: params.formatted.code,
+    httpStatus: params.formatted.httpStatus ?? params.formatted.status,
+    connectionStatus: params.formatted.connectionStatus,
+    requestId,
+    message: redactSecretLikeTokens(params.formatted.message),
+  };
+  console.error(JSON.stringify(entry));
+}
+
 /**
  * Extracts a safe, user-readable error message and canonical connection status
  * from SDK or transport errors without exposing raw credentials or stack traces.
  */
-export function formatAgentError(error: unknown): {
+export function formatAgentError(error: unknown, extraSecret?: string): {
   code: string;
   message: string;
   status: number;
@@ -1050,31 +1243,44 @@ export function formatAgentError(error: unknown): {
     };
   }
 
-  const errObj = error as Record<string, unknown> | null;
-  const causeObj =
-    errObj?.cause && typeof errObj.cause === 'object'
-      ? (errObj.cause as Record<string, unknown>)
-      : null;
+  const chain = collectErrorChain(error);
+  const errObj = chain[0] ?? null;
 
-  const detectedStatus =
-    typeof errObj?.status === 'number' && errObj.status >= 400 && errObj.status < 600
-      ? errObj.status
-      : typeof causeObj?.status === 'number' &&
-          causeObj.status >= 400 &&
-          causeObj.status < 600
-        ? causeObj.status
-        : null;
+  let detectedStatus: number | null = null;
+  for (const node of chain) {
+    if (typeof node.status === 'number' && node.status >= 400 && node.status < 600) {
+      detectedStatus = node.status;
+      break;
+    }
+    if (typeof node.statusCode === 'number' && node.statusCode >= 400 && node.statusCode < 600) {
+      detectedStatus = node.statusCode;
+      break;
+    }
+  }
 
   const status = detectedStatus ?? 500;
+  const { detail: upstreamDetail } = extractUpstreamErrorDetail(error);
 
   const rawMessage =
-    error instanceof Error
-      ? error.message
-      : typeof errObj?.message === 'string'
-        ? errObj.message
-        : 'Unable to complete the creative agent request.';
+    chain
+      .map((node) => (typeof node.message === 'string' ? node.message.trim() : ''))
+      .find(Boolean) || '';
 
-  const safeMessage = redactSecretLikeTokens(rawMessage);
+  const combinedRaw =
+    upstreamDetail &&
+    (!rawMessage ||
+      rawMessage === 'Forbidden' ||
+      rawMessage === 'Unauthorized' ||
+      rawMessage === 'Payment Required' ||
+      rawMessage === 'Unprocessable Entity' ||
+      rawMessage === 'Bad Request' ||
+      rawMessage.startsWith('HTTP '))
+      ? upstreamDetail
+      : upstreamDetail && !rawMessage.includes(upstreamDetail)
+        ? `${rawMessage}: ${upstreamDetail}`
+        : rawMessage || 'Unable to complete the creative agent request.';
+
+  const safeMessage = redactSecretLikeTokens(combinedRaw, extraSecret);
   const lowerMessage = safeMessage.toLowerCase();
 
   if (status === 401) {
@@ -1083,11 +1289,26 @@ export function formatAgentError(error: unknown): {
       safeMessage && safeMessage !== 'Unauthorized' ? ` (${safeMessage})` : '';
     return {
       code: 'FAL_INVALID_KEY',
-      message: `fal Agent rejected FAL_KEY (HTTP 401)${detail}. Verify that FAL_KEY is valid and has not been revoked.`,
+      message: `fal.ai rejected FAL_KEY (HTTP 401)${detail}. Verify that FAL_KEY is valid and has not been revoked.`,
       status: 401,
       httpStatus: 401,
       connectionStatus: 'INVALID_KEY',
       recoveryHint: meta.recoveryHint,
+    };
+  }
+
+  if (status === 402 || (status === 403 && isInsufficientBalanceDetail(safeMessage))) {
+    const detail =
+      safeMessage && safeMessage !== 'Payment Required' && safeMessage !== 'Forbidden'
+        ? ` (${safeMessage})`
+        : '';
+    return {
+      code: 'FAL_INSUFFICIENT_CREDITS',
+      message: `fal.ai balance or credits exhausted (HTTP ${status})${detail}. Add credits at fal.ai/dashboard/billing and retry.`,
+      status,
+      httpStatus: status,
+      connectionStatus: 'UNKNOWN_ERROR',
+      recoveryHint: 'Top up your fal.ai billing balance at fal.ai/dashboard/billing and try again.',
     };
   }
 
@@ -1105,11 +1326,26 @@ export function formatAgentError(error: unknown): {
     };
   }
 
+  if (status === 422) {
+    const detail =
+      safeMessage && safeMessage !== 'Unprocessable Entity'
+        ? safeMessage
+        : 'The fal.ai endpoint rejected the request parameters.';
+    return {
+      code: 'FAL_VALIDATION_ERROR',
+      message: `fal.ai rejected the request parameters (HTTP 422): ${detail}`,
+      status: 422,
+      httpStatus: 422,
+      connectionStatus: 'UNKNOWN_ERROR',
+      recoveryHint: 'Check your selected mode, aspect ratio, or reference attachment and try again.',
+    };
+  }
+
   if (status === 429) {
     const meta = getFalStatusMeta('SERVICE_UNAVAILABLE');
     return {
       code: 'FAL_RATE_LIMITED',
-      message: 'fal Agent rate limit reached (HTTP 429). Please wait a moment and try again.',
+      message: 'fal.ai rate limit reached (HTTP 429). Please wait a moment and try again.',
       status: 429,
       httpStatus: 429,
       connectionStatus: 'SERVICE_UNAVAILABLE',
@@ -1118,9 +1354,9 @@ export function formatAgentError(error: unknown): {
   }
 
   const isTimeoutOrNetwork =
-    (error instanceof Error &&
-      (error.name === 'TimeoutError' || error.name === 'AbortError')) ||
-    causeObj?.name === 'TimeoutError' ||
+    chain.some(
+      (node) => node.name === 'TimeoutError' || node.name === 'AbortError',
+    ) ||
     status === 502 ||
     status === 503 ||
     status === 504 ||
@@ -1137,8 +1373,8 @@ export function formatAgentError(error: unknown): {
       code: 'FAL_SERVICE_UNAVAILABLE',
       message:
         detectedStatus !== null
-          ? `fal Agent service is temporarily unavailable (HTTP ${detectedStatus}).`
-          : 'Unable to reach fal Agent servers (network error or timeout).',
+          ? `fal.ai service is temporarily unavailable (HTTP ${detectedStatus}).`
+          : `Unable to reach fal.ai servers (network error or timeout).`,
       status: detectedStatus ?? 503,
       httpStatus: detectedStatus,
       connectionStatus: 'SERVICE_UNAVAILABLE',
@@ -1149,10 +1385,362 @@ export function formatAgentError(error: unknown): {
   const meta = getFalStatusMeta('UNKNOWN_ERROR');
   return {
     code: typeof errObj?.code === 'string' ? errObj.code : 'AGENT_EXECUTION_ERROR',
-    message: safeMessage,
+    message:
+      detectedStatus !== null && !safeMessage.includes(`HTTP ${detectedStatus}`)
+        ? `${safeMessage} (HTTP ${detectedStatus})`
+        : safeMessage,
     status,
     httpStatus: detectedStatus,
     connectionStatus: 'UNKNOWN_ERROR',
     recoveryHint: meta.recoveryHint,
   };
+}
+
+function mapAspectRatioToFluxImageSize(aspectRatio?: AspectRatioOption): string {
+  switch (aspectRatio) {
+    case '16:9':
+      return 'landscape_16_9';
+    case '9:16':
+      return 'portrait_16_9';
+    case '1:1':
+      return 'square_hd';
+    default:
+      return 'landscape_4_3';
+  }
+}
+
+export function buildDirectEndpointPlan(
+  mode: GenerationMode,
+  prompt: string,
+  imageUrls: string[] = [],
+  aspectRatio?: AspectRatioOption,
+): {
+  endpointId: string;
+  input: Record<string, unknown>;
+} {
+  const cleanPrompt = prompt.trim();
+  const primaryImage = imageUrls.find((url) => isAllowedFalMediaUrl(url));
+
+  if (mode === 'video') {
+    if (primaryImage) {
+      return {
+        endpointId: FAL_DIRECT_ENDPOINTS.imageToVideo,
+        input: {
+          prompt: cleanPrompt,
+          image_url: primaryImage,
+          duration: '5',
+        },
+      };
+    }
+    return {
+      endpointId: FAL_DIRECT_ENDPOINTS.textToVideo,
+      input: {
+        prompt: cleanPrompt,
+        prompt_optimizer: true,
+      },
+    };
+  }
+
+  if (primaryImage) {
+    return {
+      endpointId: FAL_DIRECT_ENDPOINTS.imageToImage,
+      input: {
+        prompt: cleanPrompt,
+        image_url: primaryImage,
+        strength: 0.75,
+        num_images: 1,
+        enable_safety_checker: true,
+      },
+    };
+  }
+
+  return {
+    endpointId: FAL_DIRECT_ENDPOINTS.textToImage,
+    input: {
+      prompt: cleanPrompt,
+      image_size: mapAspectRatioToFluxImageSize(aspectRatio),
+      num_images: 1,
+      enable_safety_checker: true,
+    },
+  };
+}
+
+function buildDirectStatusSnapshot(params: {
+  responseId: string;
+  mode: GenerationMode;
+  endpointId: string;
+  status: 'queued' | 'in_progress' | 'completed';
+  phase: 'queued' | 'running' | 'finished';
+  startedAt: number;
+  sequenceNumber: number;
+  outputText: string;
+  finalArtifacts?: AgentArtifact[];
+}): AgentSnapshot {
+  const isDone = params.status === 'completed';
+  const artifacts = params.finalArtifacts ?? [];
+  const artifactIds = artifacts.map((a) => a.id);
+
+  return {
+    id: params.responseId,
+    provider: 'fal',
+    executionMode: 'direct',
+    status: params.status,
+    output_text: params.outputText,
+    error: null,
+    notice: {
+      title: 'Direct fal.ai Mode',
+      message: `Running directly via ${params.endpointId} because FAL_KEY uses standard API permissions rather than the AGENT preset.`,
+    },
+    conversation_id: '',
+    phase: params.phase,
+    sequence_number: params.sequenceNumber,
+    artifacts,
+    final_artifacts: isDone ? artifacts : [],
+    pending_inputs: [],
+    pending_submission: null,
+    activities: [
+      {
+        id: `${params.responseId}_act`,
+        turn_id: `${params.responseId}_turn`,
+        label: isDone
+          ? `Generated ${params.mode} via ${params.endpointId}`
+          : `Running ${params.endpointId}`,
+        status: isDone ? 'completed' : 'running',
+        started_at: params.startedAt,
+        ended_at: isDone ? Date.now() : undefined,
+        duration_ms: isDone ? Math.max(1, Date.now() - params.startedAt) : undefined,
+        kind: 'tool',
+        name: params.endpointId,
+      },
+    ],
+    operations: [
+      {
+        id: `${params.responseId}_op`,
+        type: 'fal.operation',
+        kind: params.mode,
+        name: params.endpointId,
+        status: params.status,
+        artifact_ids: artifactIds,
+        error: null,
+      },
+    ],
+    plans: [],
+    usage_cost: null,
+  };
+}
+
+export function normalizeDirectResultToSnapshot(params: {
+  responseId: string;
+  mode: GenerationMode;
+  endpointId: string;
+  data: unknown;
+  requestId?: string;
+  startedAt: number;
+  sequenceNumber: number;
+}): AgentSnapshot {
+  const rawObj =
+    params.data && typeof params.data === 'object'
+      ? (params.data as Record<string, unknown>)
+      : null;
+
+  // Prefer explicit primary output paths returned by @fal-ai/client Direct endpoints:
+  // images[0].url (flux/schnell, flux/dev/image-to-image) and video.url (minimax, kling).
+  const candidateFiles: ExtractedRawFile[] = [];
+  const seenUrls = new Set<string>();
+  if (rawObj) {
+    if (params.mode === 'image' && Array.isArray(rawObj.images)) {
+      for (const img of rawObj.images as Array<Record<string, unknown>>) {
+        if (img && typeof img.url === 'string' && !seenUrls.has(img.url)) {
+          seenUrls.add(img.url);
+          candidateFiles.push({
+            role: 'primary',
+            url: img.url,
+            mime_type:
+              typeof img.content_type === 'string' && img.content_type
+                ? img.content_type
+                : inferMimeFromUrlOrHint(img.url, 'image'),
+            width: typeof img.width === 'number' ? img.width : undefined,
+            height: typeof img.height === 'number' ? img.height : undefined,
+          });
+        }
+      }
+    } else if (
+      params.mode === 'video' &&
+      rawObj.video &&
+      typeof rawObj.video === 'object'
+    ) {
+      const vid = rawObj.video as Record<string, unknown>;
+      if (typeof vid.url === 'string' && !seenUrls.has(vid.url)) {
+        seenUrls.add(vid.url);
+        candidateFiles.push({
+          role: 'primary',
+          url: vid.url,
+          mime_type:
+            typeof vid.content_type === 'string' && vid.content_type
+              ? vid.content_type
+              : inferMimeFromUrlOrHint(vid.url, 'video'),
+          width: typeof vid.width === 'number' ? vid.width : undefined,
+          height: typeof vid.height === 'number' ? vid.height : undefined,
+          duration: typeof vid.duration === 'number' ? vid.duration : undefined,
+        });
+      }
+    }
+  }
+
+  if (candidateFiles.length === 0) {
+    candidateFiles.push(
+      ...collectFilesFromStructuredPayload(params.data, params.mode, 0, seenUrls),
+    );
+  }
+
+  const files = candidateFiles.filter((file) => isAllowedFalMediaUrl(file.url));
+
+  if (files.length === 0) {
+    const rejectedHosts = candidateFiles
+      .map((f) => {
+        try {
+          return new URL(f.url).hostname;
+        } catch {
+          return 'invalid-url';
+        }
+      })
+      .filter(Boolean);
+    const reason =
+      rejectedHosts.length > 0
+        ? `Returned media host (${rejectedHosts.join(', ')}) is not on the verified fal CDN allowlist.`
+        : `No media URL found in response payload for ${params.endpointId}.`;
+    throw new Error(
+      `Direct fal.ai endpoint ${params.endpointId} completed without returning a verified fal media URL. ${reason}`,
+    );
+  }
+
+  const artifacts: AgentArtifact[] = files.map((file, idx) =>
+    normalizeArtifactItem(
+      {
+        id: `final_direct_${params.requestId || params.responseId}_${idx}`,
+        type: 'fal.artifact',
+        kind: 'media',
+        media_type: file.mime_type.startsWith('video/')
+          ? 'video'
+          : file.mime_type.startsWith('image/')
+            ? 'image'
+            : params.mode,
+        revision: 1,
+        produced_by: params.endpointId,
+        files: [file],
+        metadata: {
+          model: params.endpointId,
+          requestId: params.requestId,
+          executionMode: 'direct',
+        },
+      },
+      `final_direct_${idx}`,
+    ),
+  );
+
+  const countLabel =
+    artifacts.length === 1
+      ? `1 ${params.mode}`
+      : `${artifacts.length} ${params.mode}s`;
+
+  return buildDirectStatusSnapshot({
+    responseId: params.responseId,
+    mode: params.mode,
+    endpointId: params.endpointId,
+    status: 'completed',
+    phase: 'finished',
+    startedAt: params.startedAt,
+    sequenceNumber: params.sequenceNumber,
+    outputText: `Generated ${countLabel} directly through fal.ai (${params.endpointId}).`,
+    finalArtifacts: artifacts,
+  });
+}
+
+export async function runDirectFalGeneration(params: {
+  client: ReturnType<typeof createFalClient>;
+  prompt: string;
+  mode: GenerationMode;
+  aspectRatio?: AspectRatioOption;
+  imageUrls?: string[];
+  signal?: AbortSignal;
+  onSnapshot: (snapshot: AgentSnapshot) => void;
+}): Promise<AgentSnapshot> {
+  const { endpointId, input } = buildDirectEndpointPlan(
+    params.mode,
+    params.prompt,
+    params.imageUrls,
+    params.aspectRatio,
+  );
+  const startedAt = Date.now();
+  const responseId = `direct_${startedAt.toString(36)}`;
+  let seq = 1;
+  let enqueuedRequestId = '';
+
+  params.onSnapshot(
+    buildDirectStatusSnapshot({
+      responseId,
+      mode: params.mode,
+      endpointId,
+      status: 'queued',
+      phase: 'queued',
+      startedAt,
+      sequenceNumber: seq++,
+      outputText: `Submitting ${params.mode} request directly to ${endpointId}…`,
+    }),
+  );
+
+  let lastQueueStatus: string | null = null;
+  const result = await params.client.subscribe(
+    endpointId as Parameters<typeof params.client.subscribe>[0],
+    {
+      input: input as never,
+      logs: true,
+      pollInterval: 1000,
+      abortSignal: params.signal,
+      onEnqueue: (requestId: string) => {
+        enqueuedRequestId = requestId;
+      },
+      onQueueUpdate: (update) => {
+        if (params.signal?.aborted) return;
+        const nextQueueStatus = update?.status;
+        if (nextQueueStatus && nextQueueStatus !== lastQueueStatus) {
+          lastQueueStatus = nextQueueStatus;
+          const mappedStatus =
+            nextQueueStatus === 'IN_QUEUE' ? 'queued' : 'in_progress';
+          const mappedPhase =
+            nextQueueStatus === 'IN_QUEUE' ? 'queued' : 'running';
+          params.onSnapshot(
+            buildDirectStatusSnapshot({
+              responseId,
+              mode: params.mode,
+              endpointId,
+              status: mappedStatus,
+              phase: mappedPhase,
+              startedAt,
+              sequenceNumber: seq++,
+              outputText:
+                nextQueueStatus === 'IN_QUEUE'
+                  ? `Queued on fal.ai (${endpointId})…`
+                  : `Generating ${params.mode} on fal.ai (${endpointId})…`,
+            }),
+          );
+        }
+      },
+    },
+  );
+
+  const finalSnapshot = normalizeDirectResultToSnapshot({
+    responseId,
+    mode: params.mode,
+    endpointId,
+    data: result.data,
+    requestId: result.requestId || enqueuedRequestId,
+    startedAt,
+    sequenceNumber: seq++,
+  });
+
+  if (!params.signal?.aborted) {
+    params.onSnapshot(finalSnapshot);
+  }
+  return finalSnapshot;
 }

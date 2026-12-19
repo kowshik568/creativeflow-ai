@@ -73,39 +73,39 @@ export function SkillsView({
 
       <div className="relative mx-auto w-full max-w-6xl px-4 py-6 sm:px-6 sm:py-8">
         {/* Header */}
-        <div className="flex flex-col gap-4 border-b border-[#1D2433] pb-5 lg:flex-row lg:items-end lg:justify-between">
+        <div className="flex flex-col gap-4 border-b border-white/[0.08] pb-5 lg:flex-row lg:items-end lg:justify-between">
           <div className="max-w-2xl">
-            <div className="flex items-center gap-2 text-xs text-[#8E98AC]">
-              <Compass className="h-3.5 w-3.5 text-[#6C8DFF]" />
-              <span className="font-mono tabular-nums text-[#6C8DFF]">
+            <div className="flex items-center gap-2 text-xs text-[#A1A1AA]">
+              <Compass className="h-3.5 w-3.5 text-[#60A5FA]" />
+              <span className="font-mono tabular-nums text-[#60A5FA]">
                 {CREATIVE_SKILLS.length}
               </span>
               <span>guided creative workflows</span>
-              <span aria-hidden="true" className="text-[#323C52]">
+              <span aria-hidden="true" className="text-[#3F3F46]">
                 ·
               </span>
               <span>
-                Runs on <span className="text-[#DCE2EE]">fal Agent SDK</span>
+                Runs on <span className="text-[#E4E4E7]">fal Agent SDK</span>
               </span>
             </div>
-            <h1 className="mt-1.5 text-xl font-semibold tracking-tight text-[#F4F6FA]">
+            <h1 className="mt-1.5 text-xl font-semibold tracking-tight text-[#F4F4F5]">
               Creative skills
             </h1>
-            <p className="mt-1 text-sm leading-relaxed text-[#8E98AC]">
+            <p className="mt-1 text-sm leading-relaxed text-[#A1A1AA]">
               Structured CREATIVEFLOW production briefs designed to guide the active AI agent through cinema, advertising, editorial, and world-building workflows.
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
             <div className="relative flex-1 sm:w-56">
-              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#697389]" />
+              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#71717A]" />
               <input
                 type="search"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder="Search creative skills"
                 aria-label="Search creative skills"
-                className="w-full rounded-lg border border-[#1D2433] bg-[#0B0E16] py-1.5 pl-8 pr-3 text-xs text-[#F4F6FA] placeholder-[#697389] focus:border-[#6C8DFF] focus:outline-none"
+                className="w-full rounded-lg border border-white/[0.08] bg-[#111114] py-1.5 pl-8 pr-3 text-xs text-[#F4F4F5] placeholder-[#71717A] focus:border-[#3B82F6] focus:ring-1 focus:ring-[#3B82F6]/40 focus:outline-none"
               />
             </div>
           </div>
@@ -126,10 +126,10 @@ export function SkillsView({
                 role="tab"
                 aria-selected={active}
                 onClick={() => setSelectedCategory(category)}
-                className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
+                className={`rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors duration-150 whitespace-nowrap ${
                   active
-                    ? 'border border-[#2C3A58] bg-[#141C30] text-[#F4F6FA]'
-                    : 'border border-transparent text-[#8E98AC] hover:bg-[#111622] hover:text-[#F4F6FA]'
+                    ? 'border border-white/[0.12] bg-[#18181B] text-[#F4F4F5]'
+                    : 'border border-transparent text-[#A1A1AA] hover:bg-white/[0.06] hover:text-[#F4F4F5]'
                 }`}
               >
                 {category}
@@ -140,38 +140,38 @@ export function SkillsView({
 
         {/* Inline Brief Customizer Drawer when a skill is chosen */}
         {activeSkill && (
-          <div className="mt-5 rounded-xl border border-[#2C3A58] bg-[#0E1321] p-4 shadow-[0_14px_40px_rgba(0,0,0,0.45)] sm:p-5">
+          <div className="mt-5 rounded-xl border border-white/[0.12] bg-[#111114] p-4 shadow-[0_16px_40px_rgba(0,0,0,0.45)] sm:p-5">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
-                <div className="flex items-center gap-2 text-xs text-[#8E98AC]">
-                  <span className="font-medium text-[#7AA2FF]">
+                <div className="flex items-center gap-2 text-xs text-[#A1A1AA]">
+                  <span className="font-medium text-[#60A5FA]">
                     Configure brief
                   </span>
-                  <span aria-hidden="true" className="text-[#323C52]">
+                  <span aria-hidden="true" className="text-[#3F3F46]">
                     ·
                   </span>
                   <span>{activeSkill.title}</span>
-                  <span aria-hidden="true" className="text-[#323C52]">
+                  <span aria-hidden="true" className="text-[#3F3F46]">
                     ·
                   </span>
                   <span
                     className={
                       activeSkill.mode === 'video'
-                        ? 'text-[#9B85FF]'
-                        : 'text-[#6C8DFF]'
+                        ? 'text-[#E4E4E7]'
+                        : 'text-[#60A5FA]'
                     }
                   >
                     {activeSkill.mode === 'video' ? 'Video workflow' : 'Image workflow'}
                   </span>
                 </div>
-                <p className="mt-1 text-xs text-[#8E98AC]">
+                <p className="mt-1 text-xs text-[#A1A1AA]">
                   Describe your own subject below, or leave blank to launch the curated starter brief in a new project.
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setActiveSkill(null)}
-                className="rounded-md px-2 py-1 text-xs text-[#8E98AC] hover:bg-[#171E30] hover:text-[#F4F6FA] transition-colors"
+                className="rounded-md px-2 py-1 text-xs text-[#A1A1AA] hover:bg-white/[0.06] hover:text-[#F4F4F5] transition-colors duration-150"
               >
                 Cancel
               </button>
@@ -183,11 +183,11 @@ export function SkillsView({
               onChange={(e) => setCustomIdea(e.target.value)}
               placeholder={activeSkill.placeholderIdea}
               aria-label={`Custom brief for ${activeSkill.title}`}
-              className="mt-3 block w-full resize-none rounded-lg border border-[#222B3F] bg-[#080B12] px-3.5 py-2.5 text-sm leading-relaxed text-[#F4F6FA] placeholder-[#68738A] focus:border-[#6C8DFF] focus:outline-none"
+              className="mt-3 block w-full resize-none rounded-lg border border-white/[0.08] bg-[#09090B] px-3.5 py-2.5 text-sm leading-relaxed text-[#F4F4F5] placeholder-[#71717A] focus:border-[#3B82F6] focus:ring-1 focus:ring-[#3B82F6]/40 focus:outline-none"
             />
 
             <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
-              <p className="text-[11px] text-[#697389]">
+              <p className="text-[11px] text-[#71717A]">
                 Executed as a structured creative prompt through the official fal Agent SDK.
               </p>
               <div className="flex items-center gap-2">
@@ -197,7 +197,7 @@ export function SkillsView({
                     onPrefillSkill(activeSkill);
                     setActiveSkill(null);
                   }}
-                  className="rounded-lg border border-[#242F46] bg-[#121828] px-3 py-1.5 text-xs font-medium text-[#DCE2EE] hover:border-[#36476B] hover:text-[#F4F6FA] transition-colors"
+                  className="rounded-lg border border-white/[0.08] bg-[#18181B] px-3 py-1.5 text-xs font-medium text-[#E4E4E7] hover:border-white/[0.16] hover:text-[#F4F4F5] transition-colors duration-150"
                 >
                   Open in composer
                 </button>
@@ -205,7 +205,7 @@ export function SkillsView({
                   type="button"
                   disabled={isStreaming}
                   onClick={handleRunActiveSkill}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#6C8DFF] px-3.5 py-1.5 text-xs font-semibold text-[#06070B] hover:bg-[#7FA0FF] transition-colors disabled:opacity-40"
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#3B82F6] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#2563EB] transition-colors duration-150 disabled:opacity-40"
                 >
                   Launch project
                   <ArrowUpRight className="h-3.5 w-3.5" />
@@ -217,11 +217,11 @@ export function SkillsView({
 
         {/* Skills Grid */}
         {filteredSkills.length === 0 ? (
-          <div className="mt-10 rounded-xl border border-[#1D2433] bg-[#0B0E16]/85 px-6 py-12 text-center">
-            <p className="text-sm font-medium text-[#F4F6FA]">
+          <div className="mt-10 rounded-xl border border-white/[0.08] bg-[#111114] px-6 py-12 text-center">
+            <p className="text-sm font-medium text-[#F4F4F5]">
               No skills matching &ldquo;{query}&rdquo;
             </p>
-            <p className="mt-1 text-xs text-[#8E98AC]">
+            <p className="mt-1 text-xs text-[#A1A1AA]">
               Try searching for film, product, editorial, character, or environment.
             </p>
           </div>
@@ -232,7 +232,7 @@ export function SkillsView({
               return (
                 <article
                   key={skill.id}
-                  className="group flex flex-col justify-between rounded-xl border border-[#1D2433] bg-[#0D111C]/95 p-5 transition-all duration-150 hover:border-[#2E3C5C] hover:bg-[#101626]"
+                  className="group flex flex-col justify-between rounded-xl border border-white/[0.08] bg-[#111114] p-5 transition-colors duration-200 hover:border-white/[0.16]"
                 >
                   <div>
                     <div className="flex items-start justify-between gap-3">
@@ -240,8 +240,8 @@ export function SkillsView({
                         <div
                           className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border ${
                             isVideo
-                              ? 'border-[#9B85FF]/30 bg-[#9B85FF]/10 text-[#9B85FF]'
-                              : 'border-[#6C8DFF]/30 bg-[#6C8DFF]/10 text-[#6C8DFF]'
+                              ? 'border-white/[0.10] bg-[#18181B] text-[#E4E4E7]'
+                              : 'border-[#3B82F6]/30 bg-[#3B82F6]/12 text-[#60A5FA]'
                           }`}
                         >
                           {isVideo ? (
@@ -251,17 +251,17 @@ export function SkillsView({
                           )}
                         </div>
                         <div className="min-w-0">
-                          <h2 className="truncate text-sm font-semibold text-[#F4F6FA]">
+                          <h2 className="truncate text-sm font-semibold text-[#F4F4F5]">
                             {skill.title}
                           </h2>
-                          <p className="text-[11px] text-[#8E98AC]">
+                          <p className="text-[11px] text-[#A1A1AA]">
                             {skill.category}{' '}
-                            <span aria-hidden="true" className="text-[#323C52]">
+                            <span aria-hidden="true" className="text-[#3F3F46]">
                               ·
                             </span>{' '}
                             <span
                               className={
-                                isVideo ? 'text-[#9B85FF]' : 'text-[#6C8DFF]'
+                                isVideo ? 'text-[#E4E4E7]' : 'text-[#60A5FA]'
                               }
                             >
                               {isVideo ? 'Video' : 'Image'}
@@ -271,20 +271,20 @@ export function SkillsView({
                       </div>
                     </div>
 
-                    <p className="mt-3 text-xs leading-relaxed text-[#B6C0D4]">
+                    <p className="mt-3 text-xs leading-relaxed text-[#A1A1AA]">
                       {skill.summary}
                     </p>
 
                     {/* Structured workflow beats — plain typographic rows, zero pill clutter */}
-                    <div className="mt-3.5 border-t border-[#1A2130] pt-3">
-                      <div className="flex items-center gap-1.5 text-[11px] font-medium text-[#758096]">
-                        <Layers className="h-3 w-3 text-[#6C8DFF]" />
+                    <div className="mt-3.5 border-t border-white/[0.08] pt-3">
+                      <div className="flex items-center gap-1.5 text-[11px] font-medium text-[#71717A]">
+                        <Layers className="h-3 w-3 text-[#60A5FA]" />
                         Workflow sequence
                       </div>
-                      <ol className="mt-1.5 space-y-1 text-[11.5px] text-[#8E98AC]">
+                      <ol className="mt-1.5 space-y-1 text-[11.5px] text-[#A1A1AA]">
                         {skill.workflowSteps.map((step, idx) => (
                           <li key={step} className="flex items-center gap-2">
-                            <span className="font-mono text-[10.5px] text-[#6C8DFF] tabular-nums">
+                            <span className="font-mono text-[10.5px] text-[#60A5FA] tabular-nums">
                               0{idx + 1}
                             </span>
                             <span className="truncate">{step}</span>
@@ -294,8 +294,8 @@ export function SkillsView({
                     </div>
                   </div>
 
-                  <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[#1A2130] pt-3.5">
-                    <span className="text-[11px] text-[#697389]">
+                  <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.08] pt-3.5">
+                    <span className="text-[11px] text-[#71717A]">
                       {skill.deliverables.join(' · ')}
                     </span>
 
@@ -303,7 +303,7 @@ export function SkillsView({
                       <button
                         type="button"
                         onClick={() => handleOpenBrief(skill)}
-                        className="rounded-lg border border-[#242F46] bg-[#131929] px-2.5 py-1.5 text-xs font-medium text-[#DCE2EE] hover:border-[#3A4C72] hover:text-[#F4F6FA] transition-colors whitespace-nowrap"
+                        className="rounded-lg border border-white/[0.08] bg-[#18181B] px-2.5 py-1.5 text-xs font-medium text-[#E4E4E7] hover:border-white/[0.16] hover:text-[#F4F4F5] transition-colors duration-150 whitespace-nowrap"
                       >
                         Customize
                       </button>
@@ -311,7 +311,7 @@ export function SkillsView({
                         type="button"
                         disabled={isStreaming}
                         onClick={() => onLaunchSkill(skill)}
-                        className="inline-flex items-center gap-1 rounded-lg bg-[#1A243B] px-2.5 py-1.5 text-xs font-medium text-[#7AA2FF] hover:bg-[#6C8DFF] hover:text-[#06070B] transition-colors disabled:opacity-40 whitespace-nowrap"
+                        className="inline-flex items-center gap-1 rounded-lg bg-[#3B82F6]/15 px-2.5 py-1.5 text-xs font-medium text-[#60A5FA] hover:bg-[#3B82F6] hover:text-white transition-colors duration-150 disabled:opacity-40 whitespace-nowrap"
                       >
                         <Sparkles className="h-3 w-3" />
                         Run starter

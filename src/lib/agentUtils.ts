@@ -168,12 +168,32 @@ export function deriveActivityStage(
   };
 }
 
+const LOCAL_MEDIA_URL_PATTERN = /^\/api\/media\/local\/lm_[A-Za-z0-9_-]{8,64}$/;
+
+export function isLocalMediaUrl(url: string): boolean {
+  if (!url || typeof url !== 'string') return false;
+  return LOCAL_MEDIA_URL_PATTERN.test(url.trim());
+}
+
+export function isPollinationsAsset(asset: {
+  model?: string;
+  provider?: string;
+  url?: string;
+}): boolean {
+  if (asset.provider === 'pollinations') return true;
+  if (typeof asset.model === 'string' && asset.model.toLowerCase().includes('pollinations')) {
+    return true;
+  }
+  return false;
+}
+
 /**
  * Validates that a dynamic URL uses a safe scheme before rendering in img/video/a.
  */
 export function validateSafeMediaUrl(url: string): boolean {
   if (!url || typeof url !== 'string') return false;
   const trimmed = url.trim();
+  if (isLocalMediaUrl(trimmed)) return true;
   if (trimmed.startsWith('/src/assets/')) return true;
   if (trimmed.startsWith('blob:')) return true;
   if (/^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(trimmed)) {
@@ -637,6 +657,13 @@ export function inferModeFromText(text: string, fallback: GenerationMode): Gener
 
 export function buildMediaDownloadHref(url: string, filename: string): string {
   const trimmed = url.trim();
+  if (isLocalMediaUrl(trimmed)) {
+    const params = new URLSearchParams({
+      download: '1',
+      filename,
+    });
+    return `${trimmed}?${params.toString()}`;
+  }
   if (
     trimmed.startsWith('/src/assets/') ||
     trimmed.startsWith('blob:') ||

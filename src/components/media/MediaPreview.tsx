@@ -13,6 +13,8 @@ import {
   buildMediaDownloadHref,
   formatRelativeTime,
   getAssetFileExtension,
+  isLocalMediaUrl,
+  isPollinationsAsset,
   isRealFalArtifactId,
 } from '../../lib/agentUtils';
 
@@ -64,28 +66,32 @@ export function MediaPreview({
       aria-modal="true"
       aria-label="Full-size media viewer"
       onClick={onClose}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#030408]/92 p-4 sm:p-6"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/85 p-4 backdrop-blur-xl sm:p-6"
     >
       <motion.div
         initial={{ opacity: 0, scale: 0.98 }}
         animate={{ opacity: 1, scale: 1 }}
         transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
         onClick={(e) => e.stopPropagation()}
-        className="flex max-h-[92vh] w-full max-w-5xl flex-col overflow-hidden rounded-xl border border-[#232C40] bg-[#0B0E16] shadow-[0_28px_90px_rgba(0,0,0,0.8)]"
+        className="flex max-h-[92vh] w-full max-w-5xl flex-col overflow-hidden rounded-xl border border-white/[0.08] bg-[#111114] shadow-[0_28px_90px_rgba(0,0,0,0.85)]"
       >
         {/* Modal Header */}
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#1D2433] px-4 py-3">
-          <div className="flex items-center gap-2 text-xs text-[#8E98AC] min-w-0">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.08] px-4 py-3">
+          <div className="flex items-center gap-2 text-xs text-[#A1A1AA] min-w-0">
             <span
               className={
-                asset.type === 'video'
-                  ? 'font-medium text-[#9B85FF]'
-                  : 'font-medium text-[#6C8DFF]'
+                isPollinationsAsset(asset)
+                  ? 'font-medium text-[#E5B567]'
+                  : 'font-medium text-[#60A5FA]'
               }
             >
-              {asset.type === 'video' ? 'Video Generation' : 'Image Generation'}
+              {asset.type === 'video'
+                ? 'Video Generation'
+                : isPollinationsAsset(asset)
+                  ? 'Free Fallback · Pollinations FLUX'
+                  : 'Image Generation'}
             </span>
-            <span aria-hidden="true" className="text-[#323C52]">
+            <span aria-hidden="true" className="text-[#3F3F46]">
               ·
             </span>
             <span className="font-mono tabular-nums">
@@ -93,7 +99,7 @@ export function MediaPreview({
             </span>
             {asset.width && asset.height && (
               <>
-                <span aria-hidden="true" className="text-[#323C52]">
+                <span aria-hidden="true" className="text-[#3F3F46]">
                   ·
                 </span>
                 <span className="font-mono tabular-nums">
@@ -103,7 +109,7 @@ export function MediaPreview({
             )}
             {asset.model && (
               <>
-                <span aria-hidden="true" className="hidden text-[#323C52] sm:inline">
+                <span aria-hidden="true" className="hidden text-[#3F3F46] sm:inline">
                   ·
                 </span>
                 <span className="hidden truncate font-mono text-[11px] sm:inline">
@@ -114,7 +120,8 @@ export function MediaPreview({
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-            {(asset.type === 'image' || isRealFalArtifactId(asset.artifactId)) &&
+            {!isLocalMediaUrl(asset.url) &&
+              (asset.type === 'image' || isRealFalArtifactId(asset.artifactId)) &&
               onUseAsReference && (
               <button
                 type="button"
@@ -122,19 +129,19 @@ export function MediaPreview({
                   onUseAsReference(asset);
                   onClose();
                 }}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-[#24304B] bg-[#121827] px-3 py-1.5 text-xs font-medium text-[#F4F6FA] hover:border-[#6C8DFF]/50 hover:bg-[#171F33] transition-colors whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.08] bg-[#18181B] px-3 py-1.5 text-xs font-medium text-[#F4F4F5] hover:border-white/[0.16] hover:bg-[#27272A] transition-colors duration-150 whitespace-nowrap"
               >
-                <ImagePlus className="h-3.5 w-3.5 text-[#6C8DFF]" />
+                <ImagePlus className="h-3.5 w-3.5 text-[#60A5FA]" />
                 Use as reference
               </button>
             )}
             <button
               type="button"
               onClick={() => onToggleSave(asset)}
-              className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors duration-150 whitespace-nowrap ${
                 isSaved
-                  ? 'border-[#6C8DFF]/50 bg-[#6C8DFF]/15 text-[#7AA2FF]'
-                  : 'border-[#1D2433] bg-[#111622] text-[#F4F6FA] hover:bg-[#171D2C]'
+                  ? 'border-[#3B82F6]/40 bg-[#3B82F6]/15 text-[#60A5FA]'
+                  : 'border-white/[0.08] bg-[#18181B] text-[#F4F4F5] hover:border-white/[0.16] hover:bg-[#27272A]'
               }`}
             >
               <Bookmark
@@ -145,7 +152,7 @@ export function MediaPreview({
             <a
               href={downloadUrl}
               download
-              className="inline-flex items-center gap-1.5 rounded-lg border border-[#1D2433] bg-[#111622] px-3 py-1.5 text-xs font-medium text-[#F4F6FA] hover:bg-[#171D2C] transition-colors whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.08] bg-[#18181B] px-3 py-1.5 text-xs font-medium text-[#F4F4F5] hover:border-white/[0.16] hover:bg-[#27272A] transition-colors duration-150 whitespace-nowrap"
             >
               <Download className="h-3.5 w-3.5" />
               Download
@@ -155,7 +162,7 @@ export function MediaPreview({
               type="button"
               onClick={onClose}
               aria-label="Close media preview"
-              className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[#8E98AC] hover:bg-[#171D2C] hover:text-[#F4F6FA] transition-colors"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[#A1A1AA] hover:bg-white/[0.08] hover:text-[#F4F4F5] transition-colors duration-150"
             >
               <X className="h-4 w-4" />
             </button>
@@ -163,35 +170,35 @@ export function MediaPreview({
         </div>
 
         {/* Media Viewport */}
-        <div className="flex flex-1 items-center justify-center overflow-auto bg-[#06070B] p-4">
+        <div className="flex flex-1 items-center justify-center overflow-auto bg-[#09090B] p-4 sm:p-6">
           {asset.type === 'video' ? (
             <video
               src={asset.url}
               controls
               autoPlay
               playsInline
-              className="max-h-[68vh] max-w-full rounded-lg"
+              className="max-h-[68vh] max-w-full rounded-lg border border-white/[0.06]"
             />
           ) : (
             <img
               src={asset.url}
               alt={asset.prompt || 'Generated media preview'}
               referrerPolicy="no-referrer"
-              className="max-h-[68vh] max-w-full rounded-lg object-contain"
+              className="max-h-[68vh] max-w-full rounded-lg border border-white/[0.06] object-contain"
             />
           )}
         </div>
 
         {/* Prompt & metadata bar */}
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#1D2433] bg-[#0B0E16] px-4 py-3">
-          <p className="flex-1 text-xs leading-relaxed text-[#D5DCE8] line-clamp-2">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-white/[0.08] bg-[#111114] px-4 py-3">
+          <p className="flex-1 text-xs leading-relaxed text-[#E4E4E7] line-clamp-2">
             {asset.prompt}
           </p>
           <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={() => onCopyPrompt(asset.prompt)}
-              className="inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium text-[#8E98AC] hover:bg-[#171D2C] hover:text-[#F4F6FA] transition-colors whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium text-[#A1A1AA] hover:bg-white/[0.06] hover:text-[#F4F4F5] transition-colors duration-150 whitespace-nowrap"
             >
               <Copy className="h-3.5 w-3.5" />
               Copy prompt
@@ -200,7 +207,7 @@ export function MediaPreview({
               href={asset.url}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium text-[#8E98AC] hover:bg-[#171D2C] hover:text-[#F4F6FA] transition-colors whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium text-[#A1A1AA] hover:bg-white/[0.06] hover:text-[#F4F4F5] transition-colors duration-150 whitespace-nowrap"
             >
               <ExternalLink className="h-3.5 w-3.5" />
               Source

@@ -1,17 +1,14 @@
 import type { GenerationMode } from '../types/agent';
-import cinematicCityImg from '../assets/images/suggestion_cinematic_city_1796926447789.jpg';
 import perfumeStudioImg from '../assets/images/suggestion_perfume_studio_1796926450059.jpg';
-import characterCreationImg from '../assets/images/starting_character_creation_1796932213815.jpg';
-import storyVideoImg from '../assets/images/starting_story_video_1796932216678.jpg';
 import fashionCampaignImg from '../assets/images/suggestion_fashion_campaign_1796926452048.jpg';
-import scifiOrbitalImg from '../assets/images/suggestion_scifi_orbital_1796929850637.jpg';
 import productRevealImg from '../assets/images/suggestion_product_reveal_1796926452949.jpg';
-import conceptArtImg from '../assets/images/starting_concept_art_1796932212942.jpg';
 
 export interface PromptSuggestion {
   id: string;
-  category: string;
+  title: string;
+  badge: string;
   mode: GenerationMode;
+  summary: string;
   prompt: string;
   thumbnail: string;
   alt: string;
@@ -19,75 +16,39 @@ export interface PromptSuggestion {
 
 export const PROMPT_SUGGESTIONS: PromptSuggestion[] = [
   {
-    id: 'cinematic-film',
-    category: 'Cinematic film',
+    id: 'product-photo-promo-video',
+    title: 'Product Photo → Promo Video',
+    badge: 'Upload photo + Still-to-Motion',
     mode: 'video',
+    summary:
+      'Turn an uploaded product photo into a faithful studio hero shot, then animate it into a short promotional video.',
     prompt:
-      'Anamorphic night tracking shot gliding over rain-slicked architectural rooftops with misty blue skybeams and slow crane movement.',
-    thumbnail: cinematicCityImg,
-    alt: 'Cinematic nocturnal skyline under atmospheric blue mist',
-  },
-  {
-    id: 'product-campaign',
-    category: 'Product campaign',
-    mode: 'image',
-    prompt:
-      'Minimalist smoked-glass fragrance bottle perched on honed dark basalt with crisp studio rim lighting and subtle water reflections.',
-    thumbnail: perfumeStudioImg,
-    alt: 'Luxury smoked-glass fragrance bottle on dark stone under studio lighting',
-  },
-  {
-    id: 'character-creation',
-    category: 'Character creation',
-    mode: 'image',
-    prompt:
-      'Photorealistic orbital mission specialist portrait in a matte graphite flight suit with subtle icy-blue visor reflection and rim light.',
-    thumbnail: characterCreationImg,
-    alt: 'Futuristic character portrait in dark matte flight suit with cool studio rim lighting',
-  },
-  {
-    id: 'story-video',
-    category: 'Story video',
-    mode: 'video',
-    prompt:
-      'A 3-scene nocturnal story film following a sleek black courier coupe speeding across a rain-soaked elevated bridge through cool twilight mist.',
-    thumbnail: storyVideoImg,
-    alt: 'Nocturnal story film still of a dark coupe crossing a rain-soaked illuminated bridge',
-  },
-  {
-    id: 'fashion-editorial',
-    category: 'Fashion editorial',
-    mode: 'image',
-    prompt:
-      'High-fashion architectural editorial portrait in a sculpted charcoal coat inside a dark stone studio, dramatic side light, 120mm lens.',
-    thumbnail: fashionCampaignImg,
-    alt: 'Editorial fashion portrait with sculpted dark tailoring and crisp studio contrast',
-  },
-  {
-    id: 'scifi-environment',
-    category: 'Sci-fi environment',
-    mode: 'image',
-    prompt:
-      'Orbital observatory ring hovering above a shadowed horizon, brushed obsidian hull, pale icy-blue planetary rim light, ultra-clean detail.',
-    thumbnail: scifiOrbitalImg,
-    alt: 'Minimalist orbital space station silhouetted above a dark planet horizon',
-  },
-  {
-    id: 'social-media-ad',
-    category: 'Social media advertisement',
-    mode: 'video',
-    prompt:
-      'Sleek 6-second hero product reveal of matte titanium wireless headphones rotating slowly through dark studio haze with crisp rim reflections.',
+      "Take my uploaded product reference image and first create a studio-grade hero photograph that strictly preserves the real product's shape, label typography, materials, and proportions on a dark honed stone surface with crisp rim lighting. Once that hero still is generated, animate it into a smooth 5-second promotional reveal video with subtle specular highlights and controlled camera motion.",
     thumbnail: productRevealImg,
-    alt: 'Commercial studio product reveal with sleek rim lighting on dark backdrop',
+    alt: 'Studio product hero lighting setup for promotional video motion reveal',
   },
   {
-    id: 'concept-art',
-    category: 'Concept art',
+    id: 'multi-step-ad-campaign',
+    title: 'Multi-Step Ad Campaign (Plan & Approve)',
+    badge: 'Human-in-the-Loop',
     mode: 'image',
+    summary:
+      'Draft an editable multi-deliverable campaign production plan and wait for your approval before generating media.',
     prompt:
-      'Wide world-building concept vista of a cantilevered research sanctuary carved into volcanic cliffs overlooking a calm misty sea at blue hour.',
-    thumbnail: conceptArtImg,
-    alt: 'Wide architectural concept art sanctuary overlooking misty volcanic cliffs',
+      'Build a multi-step commercial ad campaign for a flagship product launch covering three coordinated deliverables: a clean studio hero shot, an editorial tabletop scene, and a vertical social ad frame. First propose an editable step-by-step production plan detailing visual direction, framing, and sequence, and pause for my approval before generating any assets.',
+    thumbnail: perfumeStudioImg,
+    alt: 'Commercial studio hero bottle photography for multi-step ad campaign',
+  },
+  {
+    id: 'studio-portrait-refresh',
+    title: 'Studio Portrait Refresh',
+    badge: 'Identity-First',
+    mode: 'image',
+    summary:
+      'Refine a studio portrait with natural key lighting and realistic skin texture while strictly preserving identity.',
+    prompt:
+      'Refresh a studio portrait using soft, natural directional key lighting, balanced dark editorial depth of field, and authentic photographic grain. Prioritize realism and strict identity preservation—retain natural facial geometry, expression, skin texture, and hair detail without synthetic smoothing.',
+    thumbnail: fashionCampaignImg,
+    alt: 'Natural editorial studio portrait with sculpted lighting and depth',
   },
 ];

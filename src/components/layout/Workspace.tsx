@@ -7,10 +7,13 @@ import {
   useRef,
   useState,
 } from 'react';
+import { AlertTriangle, Info, Loader2, RefreshCw } from 'lucide-react';
 import type {
   AgentAnswerPayload,
   AgentPlanSnapshot,
   AgentSnapshot,
+  AspectRatioOption,
+  AuthSessionUser,
   GenerationMode,
   MediaAsset,
   UploadedAttachment,
@@ -61,15 +64,24 @@ const SettingsModal = lazy(() =>
   import('../modals/SettingsModal').then((m) => ({ default: m.SettingsModal })),
 );
 
-export function Workspace() {
+interface WorkspaceProps {
+  user: AuthSessionUser;
+  onLogout: () => void;
+  onUnauthorized?: () => void;
+}
+
+export function Workspace({ user, onLogout, onUnauthorized }: WorkspaceProps) {
   const {
     conversations,
     activeConversation,
     activeConversationId,
     setActiveConversationId,
+    isLoadingMessages,
+    refreshBoards,
+    refreshAssets,
+    ensureBoardReady,
     allGeneratedMedia,
     allReferenceMedia,
-    savedMedia,
     savedMediaUrls,
     settings,
     storageWarning,
@@ -77,6 +89,7 @@ export function Workspace() {
     appendMessages,
     addProjectReference,
     removeProjectReference,
+    updateBoardPreferences,
     updateMessage,
     renameConversation,
     deleteConversation,
@@ -85,15 +98,21 @@ export function Workspace() {
     updateSettings,
     clearAllHistory,
     makeId,
-  } = useConversations();
+  } = useConversations({
+    userId: user.id || user.email,
+    onUnauthorized,
+  });
 
-  const agent = useAgent();
+  const agent = useAgent({ enabled: true, onUnauthorized });
 
-  const [activeView, setActiveView] = useState<WorkspaceView>('chat');
+  const [activeView, setActiveView] = useState<WorkspaceView>('board');
   const [isSidebarOpenDesktop, setIsSidebarOpenDesktop] = useState(true);
   const [isSidebarOpenMobile, setIsSidebarOpenMobile] = useState(false);
   const [promptInput, setPromptInput] = useState('');
   const [mode, setMode] = useState<GenerationMode>(settings.defaultMode);
+  const [aspectRatio, setAspectRatio] = useState<AspectRatioOption>(
+    settings.defaultAspectRatio || '16:9',
+  );
   const [attachments, setAttachments] = useState<UploadedAttachment[]>([]);
   const [streamingMessageId, setStreamingMessageId] = useState<string | null>(
     null,
@@ -131,12 +150,16 @@ export function Workspace() {
       messageId: string,
       sourcePrompt: string,
       snapshot: AgentSnapshot,
+      ratio?: AspectRatioOption,
     ) => {
       const extracted = extractMediaArtifacts(snapshot, {
         prompt: sourcePrompt,
         conversationId,
         messageId,
-      });
+      }).map((item) => ({
+        ...item,
+        aspectRatio: item.aspectRatio ?? ratio,
+      }));
       const intermediate = extractIntermediateMediaArtifacts(
         snapshot,
         extracted,
@@ -145,7 +168,10 @@ export function Workspace() {
           conversationId,
           messageId,
         },
-      );
+      ).map((item) => ({
+        ...item,
+        aspectRatio: item.aspectRatio ?? ratio,
+      }));
       const isAuthoritativeFinal =
         snapshot.final_artifacts && snapshot.final_artifacts.length > 0;
 
@@ -154,7 +180,7 @@ export function Workspace() {
         messageId,
         (prev) => ({
           ...prev,
-          provider: 'fal',
+          provider: snapshot.provider ?? prev.provider ?? 'fal',
           responseId: snapshot.id || prev.responseId,
           content: snapshot.output_text || prev.content,
           status: snapshot.status,
@@ -177,7 +203,13 @@ export function Workspace() {
             intermediate.length > 0
               ? mergeMediaAssets(prev.intermediateMedia, intermediate, true)
               : prev.intermediateMedia,
-          error: snapshot.error,
+          error:
+            snapshot.status === 'failed'
+              ? snapshot.error ?? {
+                  code: 'AGENT_EXECUTION_ERROR',
+                  message: 'Generation failed without returning details.',
+                }
+              : snapshot.error,
           notice: snapshot.notice ?? prev.notice,
           completedAt:
             snapshot.status === 'completed' ||
@@ -188,11 +220,19 @@ export function Workspace() {
         }),
         snapshot.conversation_id || undefined,
       );
+
+      if (snapshot.status === 'failed') {
+        setStreamingMessageId(null);
+      }
+      if (snapshot.status === 'completed' && extracted.length > 0) {
+        void refreshAssets();
+        void refreshBoards();
+      }
     },
-    [updateMessage],
+    [refreshAssets, refreshBoards, updateMessage],
   );
 
-  // Recover an interrupted in-flight fal response once per responseId when reopening a conversation
+  // Recover an interrupted in-flight fal response once per responseId when reopening a board
   useEffect(() => {
     if (!activeConversation || agent.isStreaming) return;
     const lastMsg =
@@ -209,6 +249,7 @@ export function Workspace() {
       recoveredResponseIdsRef.current.add(responseIdToRecover);
       let cancelled = false;
       const sourcePrompt = lastMsg.sourcePrompt || activeConversation.title;
+      const msgRatio = lastMsg.aspectRatio || activeConversation.aspectRatio;
       agent.recoverResponse(responseIdToRecover).then((snapshot) => {
         if (cancelled || !snapshot) return;
         applySnapshotToMessage(
@@ -216,6 +257,7 @@ export function Workspace() {
           lastMsg.id,
           sourcePrompt,
           snapshot,
+          msgRatio,
         );
 
         if (
@@ -231,6 +273,7 @@ export function Workspace() {
                 lastMsg.id,
                 sourcePrompt,
                 nextSnap,
+                msgRatio,
               );
             },
             onError: (err) => {
@@ -239,7 +282,12 @@ export function Workspace() {
                 ...prev,
                 status: 'failed',
                 phase: 'finished',
-                error: err,
+                error: {
+                  code: err.code,
+                  message: err.message,
+                  httpStatus: err.httpStatus ?? null,
+                },
+                completedAt: Date.now(),
               }));
             },
             onDone: () => {
@@ -257,6 +305,8 @@ export function Workspace() {
                     ? prev.completedAt
                     : prev.completedAt ?? Date.now(),
               }));
+              void refreshAssets();
+              void refreshBoards();
             },
           });
         }
@@ -265,7 +315,14 @@ export function Workspace() {
         cancelled = true;
       };
     }
-  }, [activeConversation, agent, applySnapshotToMessage, updateMessage]);
+  }, [
+    activeConversation,
+    agent,
+    applySnapshotToMessage,
+    refreshAssets,
+    refreshBoards,
+    updateMessage,
+  ]);
 
   const executePrompt = useCallback(
     async (
@@ -273,14 +330,19 @@ export function Workspace() {
       targetMode: GenerationMode,
       readyAttachments: MessageAttachment[] = [],
       explicitConversationId?: string | null,
-      options?: { skillId?: string; skillTitle?: string },
+      options?: {
+        skillId?: string;
+        skillTitle?: string;
+        aspectRatio?: AspectRatioOption;
+      },
     ) => {
       const trimmed = rawPrompt.trim();
       if (!trimmed || agent.isStreaming || submittingRef.current) return;
       submittingRef.current = true;
 
-      setActiveView('chat');
+      setActiveView('board');
 
+      const targetRatio = options?.aspectRatio ?? aspectRatio;
       const existingConv =
         explicitConversationId !== undefined
           ? conversations.find((c) => c.id === explicitConversationId) ?? null
@@ -288,7 +350,7 @@ export function Workspace() {
 
       const conv =
         existingConv ??
-        createConversation(trimmed, targetMode, options?.skillTitle);
+        createConversation(trimmed, targetMode, options?.skillTitle, targetRatio);
       const now = Date.now();
       const userMsgId = makeId('msg');
       const assistantMsgId = makeId('msg');
@@ -298,6 +360,7 @@ export function Workspace() {
         role: 'user',
         content: trimmed,
         mode: targetMode,
+        aspectRatio: targetRatio,
         createdAt: now,
         skillId: options?.skillId,
         attachments: readyAttachments.length > 0 ? readyAttachments : undefined,
@@ -308,6 +371,7 @@ export function Workspace() {
         role: 'assistant',
         content: '',
         mode: targetMode,
+        aspectRatio: targetRatio,
         provider: 'fal',
         createdAt: now + 1,
         startedAt: now,
@@ -325,10 +389,35 @@ export function Workspace() {
       let lastSnapshotSeen: AgentSnapshot | null = null;
 
       try {
+        const boardReady = await ensureBoardReady(conv.id);
+        if (!boardReady) {
+          updateMessage(conv.id, assistantMsgId, (prev) => ({
+            ...prev,
+            status: 'failed',
+            phase: 'finished',
+            error: {
+              code: 'BOARD_CREATE_FAILED',
+              message:
+                'Could not save this board on the server before starting generation. Check your session and retry.',
+              httpStatus: null,
+            },
+            completedAt: Date.now(),
+          }));
+          setStreamingMessageId(null);
+          pushToast('Could not create board on the server. Please retry.', 'error');
+          return;
+        }
+
         await agent.runStream(
           {
             prompt: trimmed,
             mode: targetMode,
+            aspectRatio: targetRatio,
+            boardId: conv.id,
+            userMessageId: userMsgId,
+            assistantMessageId: assistantMsgId,
+            skillId: options?.skillId,
+            skillTitle: options?.skillTitle,
             remoteConversationId: conv.falConversationId,
             attachments: readyAttachments,
             askClarifications: settings.askClarifications,
@@ -337,14 +426,24 @@ export function Workspace() {
           {
             onSnapshot: (snapshot) => {
               lastSnapshotSeen = snapshot;
-              applySnapshotToMessage(conv.id, assistantMsgId, trimmed, snapshot);
+              applySnapshotToMessage(
+                conv.id,
+                assistantMsgId,
+                trimmed,
+                snapshot,
+                targetRatio,
+              );
             },
             onError: (err) => {
               updateMessage(conv.id, assistantMsgId, (prev) => ({
                 ...prev,
                 status: 'failed',
                 phase: 'finished',
-                error: { code: err.code, message: err.message },
+                error: {
+                  code: err.code,
+                  message: err.message,
+                  httpStatus: err.httpStatus ?? null,
+                },
                 completedAt: Date.now(),
               }));
               setStreamingMessageId(null);
@@ -370,28 +469,56 @@ export function Workspace() {
                       assistantMsgId,
                       trimmed,
                       finalSnap,
+                      targetRatio,
                     );
                   }
                 });
               }
 
-              updateMessage(conv.id, assistantMsgId, (prev) => ({
-                ...prev,
-                status:
-                  prev.status === 'queued' || prev.status === 'in_progress'
-                    ? prev.phase === 'waiting_for_input'
-                      ? 'in_progress'
-                      : 'completed'
-                    : prev.status,
-                phase:
-                  prev.phase === 'waiting_for_input'
-                    ? 'waiting_for_input'
-                    : 'finished',
-                completedAt:
-                  prev.phase === 'waiting_for_input'
+              updateMessage(conv.id, assistantMsgId, (prev) => {
+                const isWaitingForInput = prev.phase === 'waiting_for_input';
+                const hasOutput =
+                  Boolean(prev.media?.length) ||
+                  Boolean(prev.content?.trim()) ||
+                  Boolean(prev.pendingInputs?.length) ||
+                  Boolean(prev.plans?.length);
+                const endedEmptyWhilePending =
+                  (prev.status === 'queued' || prev.status === 'in_progress') &&
+                  !isWaitingForInput &&
+                  !hasOutput &&
+                  !prev.error;
+
+                if (endedEmptyWhilePending) {
+                  return {
+                    ...prev,
+                    status: 'failed',
+                    phase: 'finished',
+                    error: {
+                      code: 'EMPTY_OUTPUT',
+                      message:
+                        'Generation finished without returning any image or video output. Check your fal.ai credits or model response and retry.',
+                      httpStatus: null,
+                    },
+                    completedAt: prev.completedAt ?? Date.now(),
+                  };
+                }
+
+                return {
+                  ...prev,
+                  status:
+                    prev.status === 'queued' || prev.status === 'in_progress'
+                      ? isWaitingForInput
+                        ? 'in_progress'
+                        : 'completed'
+                      : prev.status,
+                  phase: isWaitingForInput ? 'waiting_for_input' : 'finished',
+                  completedAt: isWaitingForInput
                     ? prev.completedAt
                     : prev.completedAt ?? Date.now(),
-              }));
+                };
+              });
+              void refreshAssets();
+              void refreshBoards();
             },
           },
         );
@@ -404,14 +531,40 @@ export function Workspace() {
       agent,
       appendMessages,
       applySnapshotToMessage,
+      aspectRatio,
       conversations,
       createConversation,
+      ensureBoardReady,
       makeId,
       pushToast,
+      refreshAssets,
+      refreshBoards,
       settings.askClarifications,
       settings.reviewBeforeGenerating,
       updateMessage,
     ],
+  );
+
+  const handleModeChange = useCallback(
+    (nextMode: GenerationMode) => {
+      setMode(nextMode);
+      if (activeConversationId) {
+        updateBoardPreferences(activeConversationId, { lastMode: nextMode });
+      }
+    },
+    [activeConversationId, updateBoardPreferences],
+  );
+
+  const handleAspectRatioChange = useCallback(
+    (nextRatio: AspectRatioOption) => {
+      setAspectRatio(nextRatio);
+      if (activeConversationId) {
+        updateBoardPreferences(activeConversationId, {
+          aspectRatio: nextRatio,
+        });
+      }
+    },
+    [activeConversationId, updateBoardPreferences],
   );
 
   const handleComposerSubmit = useCallback(() => {
@@ -450,9 +603,13 @@ export function Workspace() {
   const handleSelectSuggestion = useCallback(
     (suggestion: PromptSuggestion) => {
       setMode(suggestion.mode);
-      void executePrompt(suggestion.prompt, suggestion.mode, [], null);
+      setPromptInput(suggestion.prompt);
+      pushToast(`${suggestion.title} loaded into composer.`, 'success');
+      window.requestAnimationFrame(() => {
+        document.getElementById('creativeflow-prompt')?.focus();
+      });
     },
-    [executePrompt],
+    [pushToast],
   );
 
   const handleLaunchSkill = useCallback(
@@ -470,7 +627,7 @@ export function Workspace() {
   const handlePrefillSkill = useCallback(
     (skill: CreativeSkill) => {
       setActiveConversationId(null);
-      setActiveView('chat');
+      setActiveView('board');
       setMode(skill.mode);
       setPromptInput(buildSkillPrompt(skill));
       pushToast(`${skill.title} brief loaded into composer.`, 'success');
@@ -558,13 +715,11 @@ export function Workspace() {
         return;
       }
 
-      setActiveView('chat');
+      setActiveView('board');
       const id = makeId('ref');
       const safeSlug = (asset.artifactId || asset.id || 'asset').slice(0, 8);
-
       const ext = getAssetFileExtension(asset);
 
-      // For real fal Agent artifact IDs, attach directly via fal.input_artifact
       if (isRealFalArtifactId(asset.artifactId)) {
         const refName =
           asset.type === 'video'
@@ -699,7 +854,7 @@ export function Workspace() {
           status: 'ready',
         },
       ]);
-      pushToast(`Attached "${ref.name}" from project references.`, 'success');
+      pushToast(`Attached "${ref.name}" from board references.`, 'success');
     },
     [attachments, makeId, pushToast],
   );
@@ -708,7 +863,7 @@ export function Workspace() {
     (url: string) => {
       if (!activeConversationId) return;
       removeProjectReference(activeConversationId, url);
-      pushToast('Removed reference from project memory.');
+      pushToast('Removed reference from board memory.');
     },
     [activeConversationId, pushToast, removeProjectReference],
   );
@@ -745,9 +900,10 @@ export function Workspace() {
         message.mode,
         message.sourceAttachments ?? [],
         activeConversation.id,
+        { aspectRatio: message.aspectRatio ?? aspectRatio },
       );
     },
-    [activeConversation, executePrompt],
+    [activeConversation, aspectRatio, executePrompt],
   );
 
   const handleRunPlan = useCallback(
@@ -763,12 +919,14 @@ export function Workspace() {
       const now = Date.now();
       const assistantMsgId = makeId('msg');
       const runLabel = `Execute production plan: ${plan.title || plan.id}`;
+      const planRatio = message.aspectRatio ?? activeConversation.aspectRatio ?? aspectRatio;
 
       const assistantMessage: ChatMessage = {
         id: assistantMsgId,
         role: 'assistant',
         content: '',
         mode: message.mode,
+        aspectRatio: planRatio,
         provider: 'fal',
         createdAt: now,
         startedAt: now,
@@ -785,6 +943,11 @@ export function Workspace() {
           planId: plan.id,
           conversationId: activeConversation.falConversationId,
           expectedRevision: plan.revision ?? 1,
+          boardId: activeConversation.id,
+          assistantMessageId: assistantMsgId,
+          prompt: message.sourcePrompt || runLabel,
+          mode: message.mode,
+          aspectRatio: planRatio,
         },
         {
           onSnapshot: (snapshot) => {
@@ -793,6 +956,7 @@ export function Workspace() {
               assistantMsgId,
               message.sourcePrompt || runLabel,
               snapshot,
+              planRatio,
             );
           },
           onError: (err) => {
@@ -800,7 +964,11 @@ export function Workspace() {
               ...prev,
               status: 'failed',
               phase: 'finished',
-              error: err,
+              error: {
+                code: err.code,
+                message: err.message,
+                httpStatus: err.httpStatus ?? null,
+              },
               completedAt: Date.now(),
             }));
             setStreamingMessageId(null);
@@ -817,6 +985,8 @@ export function Workspace() {
               phase: 'finished',
               completedAt: prev.completedAt ?? Date.now(),
             }));
+            void refreshAssets();
+            void refreshBoards();
           },
         },
       );
@@ -826,8 +996,11 @@ export function Workspace() {
       agent,
       appendMessages,
       applySnapshotToMessage,
+      aspectRatio,
       makeId,
       pushToast,
+      refreshAssets,
+      refreshBoards,
       updateMessage,
     ],
   );
@@ -874,6 +1047,9 @@ export function Workspace() {
     ) => {
       if (!activeConversation || !message.responseId) return;
 
+      const msgRatio =
+        message.aspectRatio ?? activeConversation.aspectRatio ?? aspectRatio;
+
       setStreamingMessageId(message.id);
       updateMessage(activeConversation.id, message.id, (prev) => ({
         ...prev,
@@ -889,6 +1065,11 @@ export function Workspace() {
           responseId: message.responseId,
           inputRequestId,
           answer,
+          boardId: activeConversation.id,
+          assistantMessageId: message.id,
+          prompt: message.sourcePrompt || activeConversation.title,
+          mode: message.mode,
+          aspectRatio: msgRatio,
         },
         {
           onSnapshot: (snapshot) => {
@@ -897,6 +1078,7 @@ export function Workspace() {
               message.id,
               message.sourcePrompt || activeConversation.title,
               snapshot,
+              msgRatio,
             );
           },
           onError: (err) => {
@@ -904,7 +1086,12 @@ export function Workspace() {
               ...prev,
               status: 'failed',
               phase: 'finished',
-              error: { code: err.code, message: err.message },
+              error: {
+                code: err.code,
+                message: err.message,
+                httpStatus: err.httpStatus ?? null,
+              },
+              completedAt: Date.now(),
             }));
             setStreamingMessageId(null);
             pushToast(err.message, 'error');
@@ -928,6 +1115,8 @@ export function Workspace() {
                   ? prev.completedAt
                   : prev.completedAt ?? Date.now(),
             }));
+            void refreshAssets();
+            void refreshBoards();
           },
         },
       );
@@ -936,7 +1125,10 @@ export function Workspace() {
       activeConversation,
       agent,
       applySnapshotToMessage,
+      aspectRatio,
       pushToast,
+      refreshAssets,
+      refreshBoards,
       updateMessage,
     ],
   );
@@ -956,7 +1148,7 @@ export function Workspace() {
   const handleShareConversation = useCallback(async () => {
     if (!activeConversation) return;
     const lines: string[] = [
-      `CREATIVEFLOW Project: ${activeConversation.title}`,
+      `CREATIVEFLOW Board: ${activeConversation.title}`,
       '',
     ];
     for (const msg of activeConversation.messages) {
@@ -971,15 +1163,15 @@ export function Workspace() {
     }
     try {
       await navigator.clipboard.writeText(lines.join('\n'));
-      pushToast('Project summary copied to clipboard.', 'success');
+      pushToast('Board summary copied to clipboard.', 'success');
     } catch {
-      pushToast('Could not copy project summary.', 'error');
+      pushToast('Could not copy board summary.', 'error');
     }
   }, [activeConversation, pushToast]);
 
   const handleExportHistory = useCallback(() => {
     if (conversations.length === 0) {
-      pushToast('No projects to export yet.');
+      pushToast('No boards to export yet.');
       return;
     }
     const blob = new Blob([JSON.stringify(conversations, null, 2)], {
@@ -988,17 +1180,17 @@ export function Workspace() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `creativeflow-history-${new Date().toISOString().slice(0, 10)}.json`;
+    a.download = `creativeflow-boards-${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
     URL.revokeObjectURL(url);
-    pushToast('Exported workspace history.', 'success');
+    pushToast('Exported studio boards.', 'success');
   }, [conversations, pushToast]);
 
   const handleToggleSaveMedia = useCallback(
     (asset: MediaAsset) => {
       const added = toggleSaveMedia(asset);
       pushToast(
-        added ? 'Saved to assets.' : 'Removed from saved assets.',
+        added ? 'Saved to Ideas.' : 'Removed from Saved.',
         added ? 'success' : 'default',
       );
     },
@@ -1011,7 +1203,7 @@ export function Workspace() {
       if (previewAsset?.url === asset.url) {
         setPreviewAsset(null);
       }
-      pushToast('Asset removed from library.');
+      pushToast('Asset removed from Ideas.');
     },
     [deleteMediaAsset, previewAsset, pushToast],
   );
@@ -1019,19 +1211,23 @@ export function Workspace() {
   const handleNewConversation = useCallback(
     (preferredMode?: GenerationMode) => {
       setActiveConversationId(null);
-      setActiveView('chat');
+      setActiveView('board');
       setMode(preferredMode ?? settings.defaultMode);
+      setAspectRatio(settings.defaultAspectRatio || '16:9');
     },
-    [setActiveConversationId, settings.defaultMode],
+    [setActiveConversationId, settings.defaultAspectRatio, settings.defaultMode],
   );
 
   const handleSelectConversation = useCallback(
     (id: string) => {
       const found = conversations.find((c) => c.id === id);
       setActiveConversationId(id);
-      setActiveView('chat');
+      setActiveView('board');
       if (found) {
         setMode(found.lastMode);
+        if (found.aspectRatio) {
+          setAspectRatio(found.aspectRatio);
+        }
       }
     },
     [conversations, setActiveConversationId],
@@ -1040,7 +1236,7 @@ export function Workspace() {
   const handleDeleteConversation = useCallback(
     (id: string) => {
       deleteConversation(id);
-      pushToast('Project deleted.');
+      pushToast('Board deleted.');
     },
     [deleteConversation, pushToast],
   );
@@ -1048,26 +1244,16 @@ export function Workspace() {
   const handleRenameConversation = useCallback(
     (id: string, title: string) => {
       renameConversation(id, title);
-      pushToast('Project renamed.', 'success');
+      pushToast('Board renamed.', 'success');
     },
     [pushToast, renameConversation],
   );
 
-  const imageAssets = useMemo(
-    () => allGeneratedMedia.filter((m) => m.type === 'image'),
-    [allGeneratedMedia],
-  );
-
-  const videoAssets = useMemo(
-    () => allGeneratedMedia.filter((m) => m.type === 'video'),
-    [allGeneratedMedia],
-  );
-
-  const totalImageLibraryCount = useMemo(() => {
-    const seen = new Set(imageAssets.map((a) => a.url));
+  const ideasCount = useMemo(() => {
+    const seen = new Set(allGeneratedMedia.map((a) => a.url));
     for (const ref of allReferenceMedia) seen.add(ref.url);
     return seen.size;
-  }, [allReferenceMedia, imageAssets]);
+  }, [allGeneratedMedia, allReferenceMedia]);
 
   const streamingMessage = useMemo(() => {
     if (!activeConversation || !streamingMessageId) return null;
@@ -1095,32 +1281,28 @@ export function Workspace() {
   }, [agent.isStreaming, mode, streamingMessage]);
 
   const projectStatusLabel = useMemo(() => {
-    if (activeView !== 'chat' || !activeConversation) return 'Agent ready';
+    if (activeView !== 'board' || !activeConversation) return 'Agent ready';
     const lastMsg =
       activeConversation.messages[activeConversation.messages.length - 1];
-    if (!lastMsg) return 'New project';
+    if (!lastMsg) return 'New board';
     if (lastMsg.phase === 'waiting_for_input') return 'Awaiting input';
     if (lastMsg.status === 'failed') return 'Needs attention';
     if (lastMsg.media && lastMsg.media.length > 0) return 'Production ready';
-    return 'Active project';
+    return 'Active board';
   }, [activeConversation, activeView]);
 
   const topbarTitle =
-    activeView === 'projects'
-      ? 'All conversations'
-      : activeView === 'skills'
-        ? 'Creative skills'
-        : activeView === 'images'
-          ? 'Image library'
-          : activeView === 'videos'
-            ? 'Video library'
-            : activeView === 'saved'
-              ? 'Saved assets'
-              : activeConversation?.title || 'Creative studio';
+    activeView === 'boards'
+      ? 'Boards'
+      : activeView === 'ideas'
+        ? 'Ideas'
+        : activeView === 'skills'
+          ? 'Creative skills'
+          : activeConversation?.title || 'New board';
 
   const connectionStatus = agent.health?.connectionStatus ?? null;
   const viewFallback = (
-    <div className="flex flex-1 items-center justify-center p-12 text-xs text-[#8E98AC]">
+    <div className="flex flex-1 items-center justify-center p-12 text-xs text-[#A1A1AA]">
       Loading workspace view…
     </div>
   );
@@ -1131,7 +1313,7 @@ export function Workspace() {
       : '';
 
   return (
-    <div className="flex h-dvh w-full overflow-hidden bg-[#06070B] text-[#F4F6FA]">
+    <div className="flex h-dvh w-full overflow-hidden bg-[#09090B] text-[#F4F4F5]">
       <Sidebar
         isOpenDesktop={isSidebarOpenDesktop}
         isOpenMobile={isSidebarOpenMobile}
@@ -1145,14 +1327,14 @@ export function Workspace() {
         onSelectConversation={handleSelectConversation}
         onRenameConversation={handleRenameConversation}
         onDeleteConversation={handleDeleteConversation}
-        imageCount={totalImageLibraryCount}
-        videoCount={videoAssets.length}
-        savedCount={savedMedia.length}
+        ideasCount={ideasCount}
         settings={settings}
+        user={user}
+        onLogout={onLogout}
         onOpenSettings={() => setIsSettingsOpen(true)}
       />
 
-      <div className="flex min-w-0 flex-1 flex-col bg-[#06070B]">
+      <div className="flex min-w-0 flex-1 flex-col bg-[#09090B]">
         <Topbar
           title={topbarTitle}
           projectStatusLabel={projectStatusLabel}
@@ -1170,20 +1352,154 @@ export function Workspace() {
           onShare={handleShareConversation}
           onOpenSettings={() => setIsSettingsOpen(true)}
           onExportHistory={handleExportHistory}
+          user={user}
+          onLogout={onLogout}
           settings={settings}
         />
 
-        {activeView === 'chat' ? (
-          <main className="relative flex min-h-0 flex-1 flex-col">
-            <div className={`relative flex-1 overflow-y-auto ${backdropClass}`}>
-              {settings.studioBackdrop === 'celestial' && (
-                <div
-                  aria-hidden="true"
-                  className="pointer-events-none absolute inset-x-0 top-0 h-64 space-horizon-glow"
-                />
-              )}
-              {!activeConversation || activeConversation.messages.length === 0 ? (
-                <div className="relative flex min-h-full items-center justify-center">
+        {agent.health &&
+          agent.health.connectionStatus !== 'CONNECTED' &&
+          agent.health.connectionStatus !== 'CONNECTING' && (
+            agent.health.executionMode === 'direct' ? (
+              <section
+                role="status"
+                aria-live="polite"
+                aria-label="fal Direct Mode status"
+                className="shrink-0 border-b border-white/[0.08] bg-[#111114]/90 px-4 py-2 sm:px-6"
+              >
+                <div className="mx-auto flex max-w-5xl flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="flex min-w-0 items-start gap-2.5">
+                    <Info className="mt-0.5 h-4 w-4 shrink-0 text-[#60A5FA]" />
+                    <p className="min-w-0 text-[11.5px] leading-relaxed text-[#E4E4E7]/90">
+                      <span className="font-semibold text-[#F4F4F5]">
+                        Connected · fal Direct Mode
+                      </span>{' '}
+                      <span className="text-[#A1A1AA]">
+                        Generating real images &amp; videos directly via fal.ai endpoints (<span className="font-mono text-[#E4E4E7]">flux/schnell</span>, <span className="font-mono text-[#E4E4E7]">minimax/video-01</span>). Add an <span className="font-mono text-[#E4E4E7]">AGENT</span>-preset key for multi-turn planning.
+                      </span>
+                    </p>
+                  </div>
+
+                  <div className="flex shrink-0 items-center gap-2 pl-6 sm:pl-0">
+                    <button
+                      type="button"
+                      disabled={agent.isCheckingHealth}
+                      onClick={() => void agent.refreshHealth(true)}
+                      className="inline-flex items-center gap-1.5 rounded-md border border-white/[0.08] bg-[#18181B] px-2.5 py-1 text-[11px] font-medium text-[#F4F4F5] hover:border-white/[0.16] hover:bg-[#1E1E22] transition-colors duration-150 disabled:opacity-50"
+                    >
+                      {agent.isCheckingHealth ? (
+                        <Loader2 className="h-3 w-3 animate-spin text-[#60A5FA]" />
+                      ) : (
+                        <RefreshCw className="h-3 w-3 text-[#60A5FA]" />
+                      )}
+                      Check Agent
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setIsSettingsOpen(true)}
+                      className="rounded-md border border-white/[0.08] bg-[#09090B] px-2.5 py-1 text-[11px] font-medium text-[#A1A1AA] hover:border-white/[0.16] hover:text-[#F4F4F5] hover:bg-[#18181B] transition-colors duration-150"
+                    >
+                      Details
+                    </button>
+                  </div>
+                </div>
+              </section>
+            ) : (
+              <section
+                role="status"
+                aria-live="polite"
+                aria-label="fal Agent SDK connection status"
+                className={`shrink-0 border-b px-4 py-2.5 sm:px-6 ${
+                  agent.health.connectionStatus === 'SERVICE_UNAVAILABLE'
+                    ? 'border-[#E5B567]/25 bg-[#E5B567]/[0.06]'
+                    : 'border-[#F07878]/25 bg-[#F07878]/[0.06]'
+                }`}
+              >
+                <div className="mx-auto flex max-w-5xl flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="flex min-w-0 items-start gap-2.5">
+                    <AlertTriangle
+                      className={`mt-0.5 h-4 w-4 shrink-0 ${
+                        agent.health.connectionStatus === 'SERVICE_UNAVAILABLE'
+                          ? 'text-[#E5B567]'
+                          : 'text-[#F07878]'
+                      }`}
+                    />
+                    <div className="min-w-0 space-y-0.5">
+                      <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-[#F4F4F5]">
+                        <span>fal Agent SDK · {agent.health.statusLabel}</span>
+                        <span
+                          className={`rounded border px-1.5 py-0.5 font-mono text-[10px] tabular-nums ${
+                            agent.health.connectionStatus === 'SERVICE_UNAVAILABLE'
+                              ? 'border-[#E5B567]/30 bg-[#E5B567]/10 text-[#E5B567]'
+                              : 'border-[#F07878]/30 bg-[#F07878]/10 text-[#F07878]'
+                          }`}
+                        >
+                          {agent.health.connectionStatus}
+                          {typeof agent.health.httpStatus === 'number'
+                            ? ` · HTTP ${agent.health.httpStatus}`
+                            : ''}
+                        </span>
+                      </div>
+                      <p className="text-[11.5px] leading-relaxed text-[#E4E4E7]/90">
+                        {agent.health.authError ||
+                          'fal Agent SDK requires a valid server-side API key.'}{' '}
+                        {agent.health.recoveryHint && (
+                          <span className="text-[#A1A1AA]">
+                            {agent.health.recoveryHint}
+                          </span>
+                        )}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex shrink-0 items-center gap-2 pl-6 sm:pl-0">
+                    <button
+                      type="button"
+                      disabled={agent.isCheckingHealth}
+                      onClick={() => void agent.refreshHealth(true)}
+                      className="inline-flex items-center gap-1.5 rounded-md border border-white/[0.08] bg-[#111114] px-2.5 py-1.5 text-[11px] font-medium text-[#F4F4F5] hover:border-white/[0.16] hover:bg-[#18181B] transition-colors duration-150 disabled:opacity-50"
+                    >
+                      {agent.isCheckingHealth ? (
+                        <Loader2 className="h-3 w-3 animate-spin text-[#60A5FA]" />
+                      ) : (
+                        <RefreshCw className="h-3 w-3 text-[#60A5FA]" />
+                      )}
+                      Retry connection
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setIsSettingsOpen(true)}
+                      className="rounded-md border border-white/[0.08] bg-[#111114] px-2.5 py-1.5 text-[11px] font-medium text-[#A1A1AA] hover:border-white/[0.16] hover:text-[#F4F4F5] hover:bg-[#18181B] transition-colors duration-150"
+                    >
+                      Details
+                    </button>
+                  </div>
+                </div>
+              </section>
+            )
+          )}
+
+        {activeView === 'board' ? (
+          <main
+            className={`relative flex min-h-0 flex-1 flex-col overflow-y-auto ${backdropClass}`}
+          >
+            {settings.studioBackdrop === 'celestial' && (
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-x-0 top-0 h-64 space-horizon-glow"
+              />
+            )}
+            <div className="relative flex-1">
+              {isLoadingMessages &&
+              activeConversation &&
+              activeConversation.messages.length === 0 ? (
+                <div className="flex h-full min-h-[260px] items-center justify-center p-8 text-xs text-[#A1A1AA]">
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin text-[#60A5FA]" />
+                  Loading board history…
+                </div>
+              ) : !activeConversation ||
+                activeConversation.messages.length === 0 ? (
+                <div className="relative flex min-h-full flex-col">
                   <SuggestionCards
                     onSelectSuggestion={handleSelectSuggestion}
                     onOpenSkills={() => setActiveView('skills')}
@@ -1220,7 +1536,9 @@ export function Workspace() {
               value={promptInput}
               onChange={setPromptInput}
               mode={mode}
-              onModeChange={setMode}
+              onModeChange={handleModeChange}
+              aspectRatio={aspectRatio}
+              onAspectRatioChange={handleAspectRatioChange}
               attachments={attachments}
               projectReferences={activeConversation?.projectReferences}
               onAttachFiles={handleAttachFiles}
@@ -1231,6 +1549,7 @@ export function Workspace() {
               onCancel={handleCancel}
               isStreaming={agent.isStreaming}
               connectionStatus={connectionStatus}
+              executionMode={agent.health?.executionMode ?? null}
               isCheckingHealth={agent.isCheckingHealth}
               onOpenSettings={() => setIsSettingsOpen(true)}
               statusText={liveStageLabel}
@@ -1247,7 +1566,7 @@ export function Workspace() {
               />
             </Suspense>
           </main>
-        ) : activeView === 'projects' ? (
+        ) : activeView === 'boards' ? (
           <main className="flex-1 overflow-y-auto">
             <Suspense fallback={viewFallback}>
               <ProjectsView
@@ -1265,17 +1584,8 @@ export function Workspace() {
           <main className="flex-1 overflow-y-auto">
             <Suspense fallback={viewFallback}>
               <MediaGalleryView
-                kind={activeView}
-                assets={
-                  activeView === 'images'
-                    ? imageAssets
-                    : activeView === 'videos'
-                      ? videoAssets
-                      : savedMedia
-                }
-                referenceAssets={
-                  activeView === 'images' ? allReferenceMedia : undefined
-                }
+                assets={allGeneratedMedia}
+                referenceAssets={allReferenceMedia}
                 savedUrls={savedMediaUrls}
                 studioBackdrop={settings.studioBackdrop}
                 onPreview={setPreviewAsset}
@@ -1294,7 +1604,9 @@ export function Workspace() {
         <Suspense fallback={null}>
           <MediaPreview
             asset={previewAsset}
-            isSaved={savedMediaUrls.has(previewAsset.url)}
+            isSaved={Boolean(
+              previewAsset.isSaved || savedMediaUrls.has(previewAsset.url),
+            )}
             onClose={() => setPreviewAsset(null)}
             onToggleSave={handleToggleSaveMedia}
             onUseAsReference={handleUseAsReference}
@@ -1316,8 +1628,12 @@ export function Workspace() {
             conversations={conversations}
             onClearHistory={() => {
               clearAllHistory();
-              pushToast('Local workspace history cleared.');
+              pushToast('All boards deleted from your account.');
             }}
+            user={user}
+            onLogout={onLogout}
+            onSaveSessionFalKey={agent.saveSessionFalKey}
+            onClearSessionFalKey={agent.clearSessionFalKey}
           />
         </Suspense>
       )}

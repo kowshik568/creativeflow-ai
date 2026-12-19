@@ -11,17 +11,23 @@ import {
   X,
 } from 'lucide-react';
 import type {
+  AspectRatioOption,
   FalConnectionStatus,
+  FalExecutionMode,
   GenerationMode,
   UploadedAttachment,
 } from '../../types/agent';
 import type { ProjectReference } from '../../types/conversation';
+
+const ASPECT_RATIOS: AspectRatioOption[] = ['16:9', '9:16', '1:1'];
 
 interface ComposerProps {
   value: string;
   onChange: (value: string) => void;
   mode: GenerationMode;
   onModeChange: (mode: GenerationMode) => void;
+  aspectRatio: AspectRatioOption;
+  onAspectRatioChange: (ratio: AspectRatioOption) => void;
   attachments: UploadedAttachment[];
   projectReferences?: ProjectReference[];
   onAttachFiles: (files: FileList) => void;
@@ -32,6 +38,7 @@ interface ComposerProps {
   onCancel: () => void;
   isStreaming: boolean;
   connectionStatus: FalConnectionStatus | null;
+  executionMode?: FalExecutionMode | null;
   isCheckingHealth?: boolean;
   onOpenSettings?: () => void;
   statusText?: string;
@@ -42,6 +49,8 @@ export function Composer({
   onChange,
   mode,
   onModeChange,
+  aspectRatio,
+  onAspectRatioChange,
   attachments,
   projectReferences = [],
   onAttachFiles,
@@ -52,6 +61,7 @@ export function Composer({
   onCancel,
   isStreaming,
   connectionStatus,
+  executionMode = null,
   isCheckingHealth = false,
   onOpenSettings,
   statusText,
@@ -63,12 +73,11 @@ export function Composer({
     const el = textareaRef.current;
     if (!el) return;
     el.style.height = 'auto';
-    el.style.height = `${Math.min(el.scrollHeight, 180)}px`;
+    el.style.height = `${Math.min(el.scrollHeight, 176)}px`;
   }, [value]);
 
   const hasUploading = attachments.some((a) => a.status === 'uploading');
-  const canSend =
-    !isStreaming && !hasUploading && value.trim().length > 0;
+  const canSend = !isStreaming && !hasUploading && value.trim().length > 0;
 
   const attachedUrls = new Set(
     attachments.map((a) => a.remoteUrl || a.previewUrl),
@@ -94,22 +103,22 @@ export function Composer({
   };
 
   return (
-    <div className="w-full border-t border-[#1D2433]/90 bg-[#06070B]/95 px-3 py-3 backdrop-blur-sm sm:px-6 sm:py-4">
-      <div className="mx-auto w-full max-w-3xl">
-        {/* Persistent Project References quick-reuse bar */}
+    <div className="pointer-events-none sticky bottom-0 z-20 w-full bg-gradient-to-t from-[#09090B] via-[#09090B]/92 to-transparent px-3 pb-3 pt-4 sm:px-6 sm:pb-4">
+      <div className="pointer-events-auto mx-auto w-full max-w-3xl">
+        {/* Persistent Board References quick-reuse bar */}
         {reusableProjectRefs.length > 0 && onAttachProjectReference && (
           <div className="mb-2 flex items-center gap-2 overflow-x-auto pb-1">
-            <span className="inline-flex shrink-0 items-center gap-1 text-[11px] font-medium text-[#758096]">
-              <Layers className="h-3 w-3 text-[#6C8DFF]" />
-              Project references
+            <span className="inline-flex shrink-0 items-center gap-1 text-[11px] font-medium text-[#71717A]">
+              <Layers className="h-3 w-3 text-[#60A5FA]" />
+              Board references
             </span>
             {reusableProjectRefs.slice(0, 6).map((ref) => (
               <div
                 key={ref.id}
-                className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-[#1D2433] bg-[#0B0F1A] p-1 pr-1.5"
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-white/[0.08] bg-[#111114]/90 p-1 pr-2 backdrop-blur-md transition-colors duration-150 hover:border-white/[0.16]"
               >
                 {ref.mimeType?.startsWith('video/') ? (
-                  <div className="flex h-5 w-5 items-center justify-center rounded bg-[#141A29] text-[#9B85FF]">
+                  <div className="flex h-5 w-5 items-center justify-center rounded-full bg-[#18181B] text-[#60A5FA]">
                     <Film className="h-3 w-3" />
                   </div>
                 ) : (
@@ -117,7 +126,7 @@ export function Composer({
                     src={ref.url}
                     alt={ref.name}
                     referrerPolicy="no-referrer"
-                    className="h-5 w-5 rounded object-cover"
+                    className="h-5 w-5 rounded-full object-cover"
                   />
                 )}
                 <button
@@ -125,17 +134,17 @@ export function Composer({
                   disabled={isStreaming || attachments.length >= 4}
                   onClick={() => onAttachProjectReference(ref)}
                   title={`Attach "${ref.name}" to next prompt`}
-                  className="inline-flex items-center gap-1 text-[11px] text-[#DCE2EE] hover:text-[#7AA2FF] transition-colors disabled:opacity-40"
+                  className="inline-flex items-center gap-1 text-[11px] text-[#E4E4E7] hover:text-[#60A5FA] transition-colors duration-150 disabled:opacity-40"
                 >
                   <span className="max-w-[110px] truncate">{ref.name}</span>
-                  <Plus className="h-3 w-3 text-[#6C8DFF]" />
+                  <Plus className="h-3 w-3 text-[#60A5FA]" />
                 </button>
                 {onRemoveProjectReference && (
                   <button
                     type="button"
                     onClick={() => onRemoveProjectReference(ref.url)}
-                    aria-label={`Remove ${ref.name} from project references`}
-                    className="rounded p-0.5 text-[#697389] hover:text-[#F07878] transition-colors"
+                    aria-label={`Remove ${ref.name} from board references`}
+                    className="rounded-full p-0.5 text-[#71717A] hover:text-[#F07878] transition-colors duration-150"
                   >
                     <X className="h-3 w-3" />
                   </button>
@@ -145,19 +154,19 @@ export function Composer({
           </div>
         )}
 
-        {/* Elevated deep-space composer surface with restrained electric-blue focus glow */}
-        <div className="rounded-xl border border-[#222B3F] bg-[#0E121E] transition-all duration-150 focus-within:border-[#6C8DFF]/65 focus-within:shadow-[0_0_28px_rgba(108,141,255,0.12)]">
+        {/* Obsidian Studio floating dark-glass composer surface */}
+        <div className="rounded-2xl border border-white/[0.08] bg-zinc-950/85 backdrop-blur-xl shadow-[0_18px_48px_rgba(0,0,0,0.68)] ring-1 ring-inset ring-white/[0.04] transition-all duration-200 focus-within:border-white/[0.16] focus-within:ring-[#3B82F6]/45">
           {/* Attached reference media previews */}
           {attachments.length > 0 && (
-            <div className="flex flex-wrap gap-2 border-b border-[#1D2433] px-3.5 pt-3 pb-2.5">
+            <div className="flex flex-wrap gap-2 border-b border-white/[0.08] px-3.5 pt-3 pb-2.5">
               {attachments.map((att) => (
                 <div
                   key={att.id}
-                  className="group relative flex items-center gap-2 rounded-lg border border-[#222B3F] bg-[#141A29] p-1.5 pr-2.5"
+                  className="group relative flex items-center gap-2 rounded-lg border border-white/[0.08] bg-[#18181B] p-1.5 pr-2.5"
                 >
-                  <div className="relative h-10 w-10 shrink-0 overflow-hidden rounded-md bg-[#080B12]">
+                  <div className="relative h-10 w-10 shrink-0 overflow-hidden rounded-md bg-[#09090B]">
                     {att.mimeType.startsWith('video/') ? (
-                      <div className="flex h-full w-full items-center justify-center bg-[#0B0F1A] text-[#9B85FF]">
+                      <div className="flex h-full w-full items-center justify-center bg-[#111114] text-[#60A5FA]">
                         <Film className="h-4 w-4" />
                       </div>
                     ) : (
@@ -169,13 +178,13 @@ export function Composer({
                       />
                     )}
                     {att.status === 'uploading' && (
-                      <div className="absolute inset-0 flex items-center justify-center bg-[#06070B]/75">
-                        <Loader2 className="h-3.5 w-3.5 animate-spin text-[#6C8DFF]" />
+                      <div className="absolute inset-0 flex items-center justify-center bg-[#09090B]/75">
+                        <Loader2 className="h-3.5 w-3.5 animate-spin text-[#60A5FA]" />
                       </div>
                     )}
                   </div>
                   <div className="min-w-0 max-w-[148px]">
-                    <p className="truncate text-xs font-medium text-[#F4F6FA]">
+                    <p className="truncate text-xs font-medium text-[#F4F4F5]">
                       {att.name}
                     </p>
                     <p
@@ -183,8 +192,8 @@ export function Composer({
                         att.status === 'error'
                           ? 'text-[#F07878]'
                           : att.status === 'uploading'
-                            ? 'text-[#7AA2FF]'
-                            : 'text-[#8E98AC]'
+                            ? 'text-[#60A5FA]'
+                            : 'text-[#A1A1AA]'
                       }`}
                     >
                       {att.status === 'uploading'
@@ -200,7 +209,7 @@ export function Composer({
                     type="button"
                     onClick={() => onRemoveAttachment(att.id)}
                     aria-label={`Remove ${att.name}`}
-                    className="rounded p-1 text-[#8E98AC] hover:bg-[#1E273B] hover:text-[#F4F6FA] transition-colors"
+                    className="rounded p-1 text-[#A1A1AA] hover:bg-white/[0.08] hover:text-[#F4F4F5] transition-colors duration-150"
                   >
                     <X className="h-3.5 w-3.5" />
                   </button>
@@ -224,16 +233,16 @@ export function Composer({
               disabled={isStreaming}
               placeholder={
                 mode === 'video'
-                  ? 'Describe your scene, pacing, atmosphere, and camera movement...'
-                  : 'Describe what you imagine—subject, lighting, composition, or mood...'
+                  ? 'Describe your motion shot, camera movement, and atmosphere...'
+                  : 'What do you want to see? Describe subject, lighting, framing, or mood...'
               }
-              className="block max-h-[180px] min-h-[44px] w-full resize-none bg-transparent text-[15px] leading-relaxed text-[#F4F6FA] placeholder-[#68738A] focus:outline-none disabled:opacity-60"
+              className="block max-h-[176px] min-h-[42px] w-full resize-none bg-transparent text-[15px] leading-relaxed text-[#F4F4F5] placeholder-[#71717A] focus:outline-none disabled:opacity-60"
             />
           </div>
 
           {/* Composer toolbar */}
-          <div className="flex items-center justify-between gap-2 px-3 pb-2.5 pt-1">
-            <div className="flex items-center gap-1.5">
+          <div className="flex flex-wrap items-center justify-between gap-2 px-3 pb-2.5 pt-1">
+            <div className="flex flex-wrap items-center gap-1.5">
               {/* Hidden file input */}
               <input
                 ref={fileInputRef}
@@ -250,34 +259,30 @@ export function Composer({
                 disabled={isStreaming || attachments.length >= 4}
                 aria-label="Attach reference image"
                 title="Attach reference image (PNG, JPEG, WebP, GIF up to 10 MB)"
-                className="inline-flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium text-[#8E98AC] hover:bg-[#171D2C] hover:text-[#F4F6FA] transition-colors disabled:cursor-not-allowed disabled:opacity-40 whitespace-nowrap"
+                className="inline-flex h-8 items-center gap-1.5 rounded-full border border-transparent px-2.5 text-xs font-medium text-[#A1A1AA] hover:border-white/[0.12] hover:bg-white/[0.06] hover:text-[#F4F4F5] transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-40 whitespace-nowrap"
               >
-                <Paperclip className="h-4 w-4" />
+                <Paperclip className="h-3.5 w-3.5" />
                 <span className="hidden sm:inline">Reference</span>
               </button>
 
-              {/* Segmented Image / Video mode control */}
+              {/* Pill-style Image / Video mode toggle */}
               <div
                 role="group"
                 aria-label="Generation mode"
-                className="inline-flex items-center rounded-lg border border-[#1D2433] bg-[#080B12] p-0.5"
+                className="inline-flex items-center rounded-full border border-white/[0.08] bg-zinc-900/75 p-0.5"
               >
                 <button
                   type="button"
                   onClick={() => onModeChange('image')}
                   disabled={isStreaming}
                   aria-pressed={mode === 'image'}
-                  className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                  className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium transition-colors duration-150 whitespace-nowrap shrink-0 ${
                     mode === 'image'
-                      ? 'bg-[#171E30] text-[#F4F6FA]'
-                      : 'text-[#8E98AC] hover:text-[#F4F6FA]'
+                      ? 'bg-[#3B82F6] text-white'
+                      : 'text-[#A1A1AA] hover:text-[#F4F4F5]'
                   }`}
                 >
-                  <ImageIcon
-                    className={`h-3.5 w-3.5 ${
-                      mode === 'image' ? 'text-[#6C8DFF]' : 'text-[#8E98AC]'
-                    }`}
-                  />
+                  <ImageIcon className="h-3.5 w-3.5" />
                   Image
                 </button>
                 <button
@@ -285,26 +290,46 @@ export function Composer({
                   onClick={() => onModeChange('video')}
                   disabled={isStreaming}
                   aria-pressed={mode === 'video'}
-                  className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                  className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium transition-colors duration-150 whitespace-nowrap shrink-0 ${
                     mode === 'video'
-                      ? 'bg-[#171E30] text-[#F4F6FA]'
-                      : 'text-[#8E98AC] hover:text-[#F4F6FA]'
+                      ? 'bg-[#3B82F6] text-white'
+                      : 'text-[#A1A1AA] hover:text-[#F4F4F5]'
                   }`}
                 >
-                  <Film
-                    className={`h-3.5 w-3.5 ${
-                      mode === 'video' ? 'text-[#9B85FF]' : 'text-[#8E98AC]'
-                    }`}
-                  />
+                  <Film className="h-3.5 w-3.5" />
                   Video
                 </button>
+              </div>
+
+              {/* Pill-style aspect ratio toggle */}
+              <div
+                role="group"
+                aria-label="Aspect ratio"
+                className="inline-flex items-center rounded-full border border-white/[0.08] bg-zinc-900/75 p-0.5"
+              >
+                {ASPECT_RATIOS.map((ratio) => (
+                  <button
+                    key={ratio}
+                    type="button"
+                    disabled={isStreaming}
+                    onClick={() => onAspectRatioChange(ratio)}
+                    aria-pressed={aspectRatio === ratio}
+                    className={`rounded-full px-2.5 py-1 font-mono text-[11px] font-medium tabular-nums transition-colors duration-150 whitespace-nowrap shrink-0 ${
+                      aspectRatio === ratio
+                        ? 'bg-white/[0.12] text-[#F4F4F5]'
+                        : 'text-[#A1A1AA] hover:text-[#F4F4F5]'
+                    }`}
+                  >
+                    {ratio}
+                  </button>
+                ))}
               </div>
             </div>
 
             {/* Right status + Send/Stop CTA */}
-            <div className="flex items-center gap-2.5">
+            <div className="ml-auto flex items-center gap-2.5">
               {statusText && (
-                <span className="hidden text-xs text-[#7AA2FF] sm:inline whitespace-nowrap">
+                <span className="hidden text-xs text-[#60A5FA] sm:inline whitespace-nowrap">
                   {statusText}
                 </span>
               )}
@@ -314,7 +339,7 @@ export function Composer({
                   type="button"
                   onClick={onCancel}
                   aria-label="Stop generation"
-                  className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#242F46] bg-[#141A29] px-3 text-xs font-medium text-[#F4F6FA] hover:border-[#3D4D70] hover:bg-[#1B2338] transition-colors whitespace-nowrap shrink-0"
+                  className="inline-flex h-8 items-center gap-1.5 rounded-full border border-white/[0.12] bg-[#18181B] px-3.5 text-xs font-medium text-[#F4F4F5] hover:border-white/[0.2] hover:bg-[#27272A] transition-colors duration-150 whitespace-nowrap shrink-0"
                 >
                   <Square className="h-3 w-3 fill-current" />
                   Stop
@@ -325,7 +350,7 @@ export function Composer({
                   onClick={onSubmit}
                   disabled={!canSend}
                   aria-label="Send prompt"
-                  className="inline-flex h-9 w-9 items-center justify-center rounded-lg bg-[#6C8DFF] text-[#06070B] shadow-[0_0_18px_rgba(108,141,255,0.28)] transition-all duration-150 hover:bg-[#7FA0FF] active:scale-[0.97] disabled:cursor-not-allowed disabled:bg-[#171D2C] disabled:text-[#4F596E] disabled:shadow-none"
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-[#3B82F6] text-white transition-all duration-150 hover:bg-[#2563EB] active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6] focus-visible:ring-offset-2 focus-visible:ring-offset-[#09090B] disabled:cursor-not-allowed disabled:bg-white/[0.08] disabled:text-[#52525B]"
                 >
                   <ArrowUp className="h-4 w-4 stroke-[2.25]" />
                 </button>
@@ -335,35 +360,40 @@ export function Composer({
         </div>
 
         {/* Quiet footer guidance line */}
-        <div className="mt-2 flex flex-wrap items-center justify-between gap-2 px-1 text-[11px] text-[#697389]">
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-2 px-1 text-[11px] text-[#71717A]">
           <span className="hidden sm:inline">
             Enter to send · Shift + Enter for new line
           </span>
-          {connectionStatus === 'CONNECTED' ? (
-            <span>fal Agent SDK · Image, video, and reference workflows</span>
+          {connectionStatus === 'CONNECTED' || executionMode === 'agent' ? (
+            <span className="tabular-nums">Connected · fal Agent · {aspectRatio} frame</span>
+          ) : executionMode === 'direct' ||
+            connectionStatus === 'INSUFFICIENT_PERMISSIONS' ? (
+            <button
+              type="button"
+              onClick={onOpenSettings}
+              className="text-left text-[#60A5FA] transition-colors duration-150 hover:underline tabular-nums"
+            >
+              Connected · fal Direct Mode · {aspectRatio} frame active
+            </button>
           ) : isCheckingHealth && !connectionStatus ? (
-            <span className="text-[#8E98AC]">
-              Checking fal Agent SDK connection…
-            </span>
+            <span className="text-[#A1A1AA]">Checking fal.ai connection…</span>
           ) : (
             <button
               type="button"
               onClick={onOpenSettings}
-              className={`text-left transition-colors hover:underline ${
+              className={`text-left transition-colors duration-150 hover:underline ${
                 connectionStatus === 'SERVICE_UNAVAILABLE'
                   ? 'text-[#E5B567]'
                   : 'text-[#F07878]'
               }`}
             >
-              {connectionStatus === 'INSUFFICIENT_PERMISSIONS'
-                ? 'FAL_KEY requires the AGENT permission preset · Open settings'
-                : connectionStatus === 'INVALID_KEY'
-                  ? 'FAL_KEY was rejected by fal · Open settings to fix'
-                  : connectionStatus === 'SERVICE_UNAVAILABLE'
-                    ? 'fal Agent temporarily unavailable · Retry in settings'
-                    : connectionStatus === 'UNKNOWN_ERROR'
-                      ? 'fal Agent connection error · Open settings'
-                      : 'Configure AGENT-preset FAL_KEY in server Secrets · Open settings'}
+              {connectionStatus === 'INVALID_KEY'
+                ? 'FAL_KEY was rejected by fal · Open settings to fix'
+                : connectionStatus === 'SERVICE_UNAVAILABLE'
+                  ? 'fal.ai temporarily unavailable · Retry in settings'
+                  : connectionStatus === 'UNKNOWN_ERROR'
+                    ? 'fal.ai connection error · Open settings'
+                    : 'Configure FAL_KEY in server Secrets · Open settings'}
             </button>
           )}
         </div>

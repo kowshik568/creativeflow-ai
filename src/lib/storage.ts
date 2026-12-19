@@ -9,6 +9,7 @@ export const STORAGE_KEYS = {
 
 export const DEFAULT_SETTINGS: WorkspaceSettings = {
   defaultMode: 'image',
+  defaultAspectRatio: '16:9',
   askClarifications: true,
   reviewBeforeGenerating: false,
   studioBackdrop: 'celestial',
@@ -177,6 +178,10 @@ export function loadSettings(storage?: StorageLike): WorkspaceSettings {
     const parsed = JSON.parse(raw) as Partial<WorkspaceSettings>;
     return {
       defaultMode: parsed.defaultMode === 'video' ? 'video' : 'image',
+      defaultAspectRatio:
+        parsed.defaultAspectRatio === '9:16' || parsed.defaultAspectRatio === '1:1'
+          ? parsed.defaultAspectRatio
+          : '16:9',
       askClarifications:
         typeof parsed.askClarifications === 'boolean'
           ? parsed.askClarifications

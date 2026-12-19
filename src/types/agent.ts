@@ -1,6 +1,8 @@
 export type GenerationMode = 'image' | 'video';
 
-export type AgentProvider = 'fal';
+export type AspectRatioOption = '16:9' | '9:16' | '1:1';
+
+export type AgentProvider = 'fal' | 'pollinations';
 
 export type FalConnectionStatus =
   | 'NOT_CONFIGURED'
@@ -10,6 +12,8 @@ export type FalConnectionStatus =
   | 'INSUFFICIENT_PERMISSIONS'
   | 'SERVICE_UNAVAILABLE'
   | 'UNKNOWN_ERROR';
+
+export type FalExecutionMode = 'agent' | 'direct' | 'pollinations' | 'unavailable';
 
 export interface AgentNotice {
   title: string;
@@ -35,6 +39,7 @@ export type AgentPhase =
 export interface AgentFailure {
   code: string;
   message: string;
+  httpStatus?: number | null;
 }
 
 export interface AgentPendingSubmission {
@@ -166,6 +171,7 @@ export interface AgentPlanSnapshot {
 export interface AgentSnapshot {
   id: string;
   provider?: AgentProvider;
+  executionMode?: FalExecutionMode;
   status: AgentStatus;
   output_text: string;
   error: AgentFailure | null;
@@ -198,8 +204,12 @@ export interface MediaAsset {
   height?: number;
   duration?: number;
   model?: string;
+  aspectRatio?: AspectRatioOption;
+  status?: AgentStatus | 'completed';
+  isSaved?: boolean;
   assetCategory?: 'generated' | 'intermediate' | 'reference';
   projectTitle?: string;
+  provider?: AgentProvider;
 }
 
 export interface UploadedAttachment {
@@ -251,6 +261,8 @@ export interface AgentHealthStatus {
   engine: string;
   configured: boolean;
   connectionStatus: FalConnectionStatus;
+  executionMode: FalExecutionMode;
+  directFallbackActive?: boolean;
   statusLabel: string;
   errorCategory: string | null;
   authError: string | null;
@@ -259,6 +271,27 @@ export interface AgentHealthStatus {
   checkedAt: number;
   sdk: string;
   sdkVersion: string;
+  hasCustomFalKey?: boolean;
+  keySource?: 'session' | 'server' | 'none';
+  pollinationsConfigured?: boolean;
   capabilities: ProviderCapabilities;
   diagnostics?: FalRuntimeDiagnostics;
 }
+
+export interface AuthSessionUser {
+  id?: string;
+  email: string;
+  name: string;
+  role: string;
+}
+
+export type AuthConfigMode = 'env' | 'setup_claimed' | 'setup_required';
+
+export interface AuthStatusResponse {
+  authenticated: boolean;
+  user: AuthSessionUser | null;
+  authMode: AuthConfigMode;
+  setupRequired: boolean;
+}
+
+

@@ -28,7 +28,7 @@ function renderInline(line: string, keyPrefix: string): ReactNode[] {
       nodes.push(
         <strong
           key={`${keyPrefix}-b-${idx++}`}
-          className="font-semibold text-[#F4F6FA]"
+          className="font-semibold text-[#F4F4F5]"
         >
           {token.slice(2, -2)}
         </strong>,
@@ -37,7 +37,7 @@ function renderInline(line: string, keyPrefix: string): ReactNode[] {
       nodes.push(
         <code
           key={`${keyPrefix}-c-${idx++}`}
-          className="rounded bg-[#141A29] px-1.5 py-0.5 font-mono text-[13px] text-[#A9C0FF]"
+          className="rounded border border-white/[0.06] bg-[#18181B] px-1.5 py-0.5 font-mono text-[13px] text-[#93C5FD]"
         >
           {token.slice(1, -1)}
         </code>,
@@ -81,8 +81,8 @@ export function FormattedText({ text }: FormattedTextProps) {
           key={`h-${i}`}
           className={
             level === 1
-              ? 'text-base font-semibold tracking-tight text-[#F4F6FA]'
-              : 'text-[14.5px] font-semibold text-[#F4F6FA]'
+              ? 'text-base font-semibold tracking-tight text-[#F4F4F5]'
+              : 'text-[14.5px] font-semibold text-[#F4F4F5]'
           }
         >
           {renderInline(content, `h-${i}`)}
@@ -103,7 +103,7 @@ export function FormattedText({ text }: FormattedTextProps) {
       blocks.push(
         <ul
           key={`ul-${startIdx}`}
-          className="list-disc space-y-1.5 pl-5 text-[#E4E9F2] marker:text-[#6C8DFF]"
+          className="list-disc space-y-1.5 pl-5 text-[#E4E4E7] marker:text-[#60A5FA]"
         >
           {items.map((item, idx) => (
             <li key={`uli-${startIdx}-${idx}`} className="leading-[1.65]">
@@ -126,7 +126,7 @@ export function FormattedText({ text }: FormattedTextProps) {
       blocks.push(
         <ol
           key={`ol-${startIdx}`}
-          className="list-decimal space-y-1.5 pl-5 text-[#E4E9F2] marker:font-mono marker:text-xs marker:text-[#6C8DFF]"
+          className="list-decimal space-y-1.5 pl-5 text-[#E4E4E7] marker:font-mono marker:text-xs marker:text-[#60A5FA]"
         >
           {items.map((item, idx) => (
             <li key={`oli-${startIdx}-${idx}`} className="leading-[1.65]">
@@ -153,7 +153,7 @@ export function FormattedText({ text }: FormattedTextProps) {
     }
 
     blocks.push(
-      <p key={`p-${startIdx}`} className="leading-[1.68] text-[#E4E9F2]">
+      <p key={`p-${startIdx}`} className="leading-[1.68] text-[#E4E4E7]">
         {paraLines.map((pl, idx) => (
           <Fragment key={`pl-${startIdx}-${idx}`}>
             {idx > 0 && <br />}

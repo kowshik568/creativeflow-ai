@@ -3,16 +3,27 @@ import type {
   AgentAnswerPayload,
   AgentHealthStatus,
   AgentSnapshot,
+  AspectRatioOption,
   FalConnectionStatus,
   GenerationMode,
 } from '../types/agent';
 import type { MessageAttachment } from '../types/conversation';
 import { createSseParser, type SseFrame } from '../lib/sse';
 
+export interface StreamDoneMeta {
+  boardId?: string;
+  userMessageId?: string;
+  assistantMessageId?: string;
+}
+
 interface StreamCallbacks {
   onSnapshot: (snapshot: AgentSnapshot) => void;
-  onError: (err: { code: string; message: string }) => void;
-  onDone: () => void;
+  onError: (err: {
+    code: string;
+    message: string;
+    httpStatus?: number | null;
+  }) => void;
+  onDone: (meta?: StreamDoneMeta) => void;
 }
 
 function getClientStatusMeta(status: FalConnectionStatus): {
@@ -60,8 +71,12 @@ function getClientStatusMeta(status: FalConnectionStatus): {
 async function consumeSseStream(
   response: Response,
   callbacks: StreamCallbacks,
+  onUnauthorized?: () => void,
 ): Promise<void> {
   if (!response.ok) {
+    if (response.status === 401) {
+      onUnauthorized?.();
+    }
     let code = 'AGENT_HTTP_ERROR';
     let message = `Request failed (${response.status}).`;
     try {
@@ -71,7 +86,7 @@ async function consumeSseStream(
     } catch {
       // Non-JSON error body
     }
-    callbacks.onError({ code, message });
+    callbacks.onError({ code, message, httpStatus: response.status });
     return;
   }
 
@@ -79,6 +94,7 @@ async function consumeSseStream(
     callbacks.onError({
       code: 'EMPTY_STREAM',
       message: 'The server closed the stream without sending a response.',
+      httpStatus: null,
     });
     return;
   }
@@ -88,6 +104,7 @@ async function consumeSseStream(
   const parser = createSseParser();
   let receivedValidSnapshot = false;
   let receivedError = false;
+  let receivedDone = false;
 
   const handleFrames = (frames: SseFrame[]) => {
     for (const frame of frames) {
@@ -102,9 +119,12 @@ async function consumeSseStream(
           callbacks.onError({
             code: String(parsed?.code ?? 'AGENT_ERROR'),
             message: String(parsed?.message ?? 'An unexpected error occurred.'),
+            httpStatus:
+              typeof parsed?.httpStatus === 'number' ? parsed.httpStatus : null,
           });
         } else if (frame.event === 'done') {
-          callbacks.onDone();
+          receivedDone = true;
+          callbacks.onDone(parsed as StreamDoneMeta);
         }
       } catch (parseErr) {
         console.warn('[CREATIVEFLOW] Malformed SSE event payload:', frame.event, parseErr);
@@ -113,6 +133,7 @@ async function consumeSseStream(
           callbacks.onError({
             code: 'STREAM_PARSE_ERROR',
             message: 'Received an unreadable response payload from the creative agent.',
+            httpStatus: null,
           });
         }
       }
@@ -133,8 +154,12 @@ async function consumeSseStream(
   }
   handleFrames(parser.flush());
 
-  if (!receivedValidSnapshot && !receivedError) {
-    callbacks.onDone();
+  if (!receivedDone && !receivedError) {
+    callbacks.onError({
+      code: 'STREAM_INTERRUPTED',
+      message: 'The generation stream ended before completing. Please retry.',
+      httpStatus: null,
+    });
   }
 }
 
@@ -151,9 +176,14 @@ function fileToBase64(file: File): Promise<string> {
   });
 }
 
-export function useAgent() {
+export function useAgent(options?: {
+  enabled?: boolean;
+  onUnauthorized?: () => void;
+}) {
+  const enabled = options?.enabled ?? true;
+  const onUnauthorized = options?.onUnauthorized;
   const [health, setHealth] = useState<AgentHealthStatus | null>(null);
-  const [isCheckingHealth, setIsCheckingHealth] = useState(true);
+  const [isCheckingHealth, setIsCheckingHealth] = useState(enabled);
   const [isStreaming, setIsStreaming] = useState(false);
   const [activeResponseId, setActiveResponseId] = useState<string | null>(null);
   const activeResponseIdRef = useRef<string | null>(null);
@@ -165,73 +195,93 @@ export function useAgent() {
     setActiveResponseId(id);
   }, []);
 
-  const refreshHealth = useCallback(async (force = false) => {
-    setIsCheckingHealth(true);
-    try {
-      const res = await fetch(
-        force ? '/api/agent/health?force=1' : '/api/agent/health',
-        { cache: 'no-store' },
-      );
-      if (res.ok) {
-        const data = (await res.json()) as AgentHealthStatus;
-        setHealth(data);
+  const refreshHealth = useCallback(
+    async (force = false) => {
+      if (!enabled) {
+        setIsCheckingHealth(false);
         return;
       }
+      setIsCheckingHealth(true);
+      try {
+        const res = await fetch(
+          force ? '/api/agent/health?force=1' : '/api/agent/health',
+          { cache: 'no-store', credentials: 'same-origin' },
+        );
+        if (res.status === 401) {
+          onUnauthorized?.();
+          return;
+        }
+        if (res.ok) {
+          const data = (await res.json()) as AgentHealthStatus;
+          setHealth(data);
+          return;
+        }
 
-      const meta = getClientStatusMeta('SERVICE_UNAVAILABLE');
-      setHealth((prev) => ({
-        provider: 'fal',
-        engine: prev?.engine ?? 'Official fal Agent',
-        configured: prev?.configured ?? false,
-        connectionStatus: 'SERVICE_UNAVAILABLE',
-        statusLabel: meta.statusLabel,
-        errorCategory: 'SERVICE_UNAVAILABLE',
-        authError: `Health check failed with HTTP ${res.status}.`,
-        recoveryHint: meta.recoveryHint,
-        httpStatus: res.status,
-        checkedAt: Date.now(),
-        sdk: prev?.sdk ?? '@fal-ai/client',
-        sdkVersion: prev?.sdkVersion ?? '1.11.0-alpha.4',
-        capabilities: prev?.capabilities ?? {
-          reasoning: true,
-          clarifications: true,
-          referenceAnalysis: true,
-          imageGeneration: true,
-          videoGeneration: true,
-        },
-      }));
-    } catch {
-      const meta = getClientStatusMeta('SERVICE_UNAVAILABLE');
-      setHealth((prev) => ({
-        provider: 'fal',
-        engine: prev?.engine ?? 'Official fal Agent',
-        configured: prev?.configured ?? false,
-        connectionStatus: 'SERVICE_UNAVAILABLE',
-        statusLabel: meta.statusLabel,
-        errorCategory: 'SERVICE_UNAVAILABLE',
-        authError:
-          'Unable to reach the CREATIVEFLOW server. Check that the server is running and retry.',
-        recoveryHint: meta.recoveryHint,
-        httpStatus: null,
-        checkedAt: Date.now(),
-        sdk: prev?.sdk ?? '@fal-ai/client',
-        sdkVersion: prev?.sdkVersion ?? '1.11.0-alpha.4',
-        capabilities: prev?.capabilities ?? {
-          reasoning: true,
-          clarifications: true,
-          referenceAnalysis: true,
-          imageGeneration: true,
-          videoGeneration: true,
-        },
-      }));
-    } finally {
-      setIsCheckingHealth(false);
-    }
-  }, []);
+        const meta = getClientStatusMeta('SERVICE_UNAVAILABLE');
+        setHealth((prev) => ({
+          provider: 'fal',
+          engine: prev?.engine ?? 'Official fal Agent',
+          configured: prev?.configured ?? false,
+          connectionStatus: 'SERVICE_UNAVAILABLE',
+          executionMode: prev?.executionMode ?? 'unavailable',
+          directFallbackActive: prev?.directFallbackActive ?? false,
+          statusLabel: meta.statusLabel,
+          errorCategory: 'SERVICE_UNAVAILABLE',
+          authError: `Health check failed with HTTP ${res.status}.`,
+          recoveryHint: meta.recoveryHint,
+          httpStatus: res.status,
+          checkedAt: Date.now(),
+          sdk: prev?.sdk ?? '@fal-ai/client',
+          sdkVersion: prev?.sdkVersion ?? '1.11.0-alpha.4',
+          capabilities: prev?.capabilities ?? {
+            reasoning: true,
+            clarifications: true,
+            referenceAnalysis: true,
+            imageGeneration: true,
+            videoGeneration: true,
+          },
+        }));
+      } catch {
+        const meta = getClientStatusMeta('SERVICE_UNAVAILABLE');
+        setHealth((prev) => ({
+          provider: 'fal',
+          engine: prev?.engine ?? 'Official fal Agent',
+          configured: prev?.configured ?? false,
+          connectionStatus: 'SERVICE_UNAVAILABLE',
+          executionMode: prev?.executionMode ?? 'unavailable',
+          directFallbackActive: prev?.directFallbackActive ?? false,
+          statusLabel: meta.statusLabel,
+          errorCategory: 'SERVICE_UNAVAILABLE',
+          authError:
+            'Unable to reach the CREATIVEFLOW server. Check that the server is running and retry.',
+          recoveryHint: meta.recoveryHint,
+          httpStatus: null,
+          checkedAt: Date.now(),
+          sdk: prev?.sdk ?? '@fal-ai/client',
+          sdkVersion: prev?.sdkVersion ?? '1.11.0-alpha.4',
+          capabilities: prev?.capabilities ?? {
+            reasoning: true,
+            clarifications: true,
+            referenceAnalysis: true,
+            imageGeneration: true,
+            videoGeneration: true,
+          },
+        }));
+      } finally {
+        setIsCheckingHealth(false);
+      }
+    },
+    [enabled, onUnauthorized],
+  );
 
   useEffect(() => {
+    if (!enabled) {
+      setHealth(null);
+      setIsCheckingHealth(false);
+      return;
+    }
     void refreshHealth();
-  }, [refreshHealth]);
+  }, [enabled, refreshHealth]);
 
   const syncAuthError = useCallback((err: { code: string; message: string }) => {
     let nextStatus: FalConnectionStatus | null = null;
@@ -259,12 +309,20 @@ export function useAgent() {
     if (!nextStatus) return;
 
     const meta = getClientStatusMeta(nextStatus);
+    const nextExecutionMode =
+      nextStatus === 'INSUFFICIENT_PERMISSIONS' ? 'direct' : 'unavailable';
     setHealth((prev) =>
       prev
         ? {
             ...prev,
             configured: nextStatus !== 'NOT_CONFIGURED',
             connectionStatus: nextStatus,
+            executionMode: nextExecutionMode,
+            directFallbackActive: nextExecutionMode === 'direct',
+            engine:
+              nextExecutionMode === 'direct'
+                ? 'Official fal Direct API'
+                : prev.engine,
             statusLabel: meta.statusLabel,
             errorCategory: nextStatus,
             authError: nextStatus === 'NOT_CONFIGURED' ? null : err.message,
@@ -276,22 +334,43 @@ export function useAgent() {
     );
   }, []);
 
-  const markConnected = useCallback(() => {
-    setHealth((prev) =>
-      prev && prev.connectionStatus !== 'CONNECTED'
-        ? {
-            ...prev,
-            configured: true,
-            connectionStatus: 'CONNECTED',
-            statusLabel: 'Connected',
-            errorCategory: null,
-            authError: null,
-            recoveryHint: null,
-            httpStatus: 200,
-            checkedAt: Date.now(),
-          }
-        : prev,
-    );
+  const markConnected = useCallback((mode: 'agent' | 'direct' = 'agent') => {
+    setHealth((prev) => {
+      if (!prev) return prev;
+      if (mode === 'direct') {
+        if (prev.executionMode === 'direct' && prev.directFallbackActive) {
+          return prev;
+        }
+        return {
+          ...prev,
+          configured: true,
+          engine: 'Official fal Direct API',
+          connectionStatus: 'INSUFFICIENT_PERMISSIONS',
+          executionMode: 'direct',
+          directFallbackActive: true,
+          statusLabel: 'Connected · Direct Mode',
+          httpStatus: 403,
+          checkedAt: Date.now(),
+        };
+      }
+      if (prev.connectionStatus === 'CONNECTED' && prev.executionMode === 'agent') {
+        return prev;
+      }
+      return {
+        ...prev,
+        configured: true,
+        engine: 'Official fal Agent',
+        connectionStatus: 'CONNECTED',
+        executionMode: 'agent',
+        directFallbackActive: false,
+        statusLabel: 'Connected',
+        errorCategory: null,
+        authError: null,
+        recoveryHint: null,
+        httpStatus: 200,
+        checkedAt: Date.now(),
+      };
+    });
   }, []);
 
   const runStream = useCallback(
@@ -299,6 +378,12 @@ export function useAgent() {
       params: {
         prompt: string;
         mode: GenerationMode;
+        aspectRatio?: AspectRatioOption;
+        boardId?: string;
+        userMessageId?: string;
+        assistantMessageId?: string;
+        skillId?: string;
+        skillTitle?: string;
         remoteConversationId?: string;
         attachments?: MessageAttachment[];
         askClarifications?: boolean;
@@ -314,23 +399,22 @@ export function useAgent() {
       setIsStreaming(true);
       setTrackedResponseId(null);
 
-      let completed = false;
       const wrappedCallbacks: StreamCallbacks = {
         onSnapshot: (snapshot) => {
-          markConnected();
+          if (snapshot.executionMode !== 'pollinations') {
+            markConnected(snapshot.executionMode === 'direct' ? 'direct' : 'agent');
+          }
           if (snapshot.id) {
             setTrackedResponseId(snapshot.id);
           }
           callbacks.onSnapshot(snapshot);
         },
         onError: (err) => {
-          completed = true;
           syncAuthError(err);
           callbacks.onError(err);
         },
-        onDone: () => {
-          completed = true;
-          callbacks.onDone();
+        onDone: (meta) => {
+          callbacks.onDone(meta);
         },
       };
 
@@ -338,9 +422,16 @@ export function useAgent() {
         const response = await fetch('/api/agent/stream', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
+          credentials: 'same-origin',
           body: JSON.stringify({
             prompt: params.prompt,
             mode: params.mode,
+            aspectRatio: params.aspectRatio ?? '16:9',
+            boardId: params.boardId,
+            userMessageId: params.userMessageId,
+            assistantMessageId: params.assistantMessageId,
+            skillId: params.skillId,
+            skillTitle: params.skillTitle,
             conversationId: params.remoteConversationId,
             attachments: params.attachments?.map((att) => ({
               url: att.url,
@@ -354,10 +445,7 @@ export function useAgent() {
           signal: controller.signal,
         });
 
-        await consumeSseStream(response, wrappedCallbacks);
-        if (!completed) {
-          callbacks.onDone();
-        }
+        await consumeSseStream(response, wrappedCallbacks, onUnauthorized);
       } catch (err) {
         if ((err as Error)?.name === 'AbortError') {
           callbacks.onDone();
@@ -379,7 +467,7 @@ export function useAgent() {
         setTrackedResponseId(null);
       }
     },
-    [markConnected, setTrackedResponseId, syncAuthError],
+    [markConnected, onUnauthorized, setTrackedResponseId, syncAuthError],
   );
 
   const submitAnswer = useCallback(
@@ -388,6 +476,11 @@ export function useAgent() {
         responseId: string;
         inputRequestId: string;
         answer: AgentAnswerPayload;
+        boardId?: string;
+        assistantMessageId?: string;
+        prompt?: string;
+        mode?: GenerationMode;
+        aspectRatio?: AspectRatioOption;
       },
       callbacks: StreamCallbacks,
     ) => {
@@ -399,36 +492,37 @@ export function useAgent() {
       setIsStreaming(true);
       setTrackedResponseId(params.responseId);
 
-      let completed = false;
       try {
         const response = await fetch('/api/agent/answer', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
+          credentials: 'same-origin',
           body: JSON.stringify(params),
           signal: controller.signal,
         });
 
-        await consumeSseStream(response, {
-          onSnapshot: (snapshot) => {
-            markConnected();
-            if (snapshot.id) {
-              setTrackedResponseId(snapshot.id);
-            }
-            callbacks.onSnapshot(snapshot);
+        await consumeSseStream(
+          response,
+          {
+            onSnapshot: (snapshot) => {
+              if (snapshot.executionMode !== 'pollinations') {
+                markConnected(snapshot.executionMode === 'direct' ? 'direct' : 'agent');
+              }
+              if (snapshot.id) {
+                setTrackedResponseId(snapshot.id);
+              }
+              callbacks.onSnapshot(snapshot);
+            },
+            onError: (err) => {
+              syncAuthError(err);
+              callbacks.onError(err);
+            },
+            onDone: (meta) => {
+              callbacks.onDone(meta);
+            },
           },
-          onError: (err) => {
-            completed = true;
-            syncAuthError(err);
-            callbacks.onError(err);
-          },
-          onDone: () => {
-            completed = true;
-            callbacks.onDone();
-          },
-        });
-        if (!completed) {
-          callbacks.onDone();
-        }
+          onUnauthorized,
+        );
       } catch (err) {
         if ((err as Error)?.name !== 'AbortError') {
           callbacks.onError({
@@ -448,7 +542,7 @@ export function useAgent() {
         setTrackedResponseId(null);
       }
     },
-    [markConnected, setTrackedResponseId, syncAuthError],
+    [markConnected, onUnauthorized, setTrackedResponseId, syncAuthError],
   );
 
   const cancelActiveRun = useCallback(async () => {
@@ -464,6 +558,7 @@ export function useAgent() {
         await fetch('/api/agent/cancel', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
+          credentials: 'same-origin',
           body: JSON.stringify({ responseId: idToCancel }),
         });
       } catch {
@@ -477,14 +572,19 @@ export function useAgent() {
       try {
         const res = await fetch(
           `/api/agent/responses/${encodeURIComponent(responseId)}`,
+          { credentials: 'same-origin' },
         );
+        if (res.status === 401) {
+          onUnauthorized?.();
+          return null;
+        }
         if (!res.ok) return null;
         return (await res.json()) as AgentSnapshot;
       } catch {
         return null;
       }
     },
-    [],
+    [onUnauthorized],
   );
 
   const resumeStream = useCallback(
@@ -497,33 +597,31 @@ export function useAgent() {
       setIsStreaming(true);
       setTrackedResponseId(responseId);
 
-      let completed = false;
       try {
         const response = await fetch(
           `/api/agent/responses/${encodeURIComponent(responseId)}/stream`,
-          { signal: controller.signal },
+          { signal: controller.signal, credentials: 'same-origin' },
         );
-        await consumeSseStream(response, {
-          onSnapshot: (snapshot) => {
-            markConnected();
-            if (snapshot.id) {
-              setTrackedResponseId(snapshot.id);
-            }
-            callbacks.onSnapshot(snapshot);
+        await consumeSseStream(
+          response,
+          {
+            onSnapshot: (snapshot) => {
+              markConnected();
+              if (snapshot.id) {
+                setTrackedResponseId(snapshot.id);
+              }
+              callbacks.onSnapshot(snapshot);
+            },
+            onError: (err) => {
+              syncAuthError(err);
+              callbacks.onError(err);
+            },
+            onDone: () => {
+              callbacks.onDone();
+            },
           },
-          onError: (err) => {
-            completed = true;
-            syncAuthError(err);
-            callbacks.onError(err);
-          },
-          onDone: () => {
-            completed = true;
-            callbacks.onDone();
-          },
-        });
-        if (!completed) {
-          callbacks.onDone();
-        }
+          onUnauthorized,
+        );
       } catch (err) {
         if ((err as Error)?.name !== 'AbortError') {
           callbacks.onError({
@@ -543,7 +641,7 @@ export function useAgent() {
         setTrackedResponseId(null);
       }
     },
-    [markConnected, setTrackedResponseId, syncAuthError],
+    [markConnected, onUnauthorized, setTrackedResponseId, syncAuthError],
   );
 
   const uploadReferenceImage = useCallback(
@@ -554,6 +652,7 @@ export function useAgent() {
       const res = await fetch('/api/agent/upload', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
         body: JSON.stringify({
           dataBase64,
           mimeType: file.type,
@@ -561,6 +660,9 @@ export function useAgent() {
         }),
       });
 
+      if (res.status === 401) {
+        onUnauthorized?.();
+      }
       const payload = await res.json();
       if (!res.ok) {
         if (payload?.code) {
@@ -571,10 +673,9 @@ export function useAgent() {
         }
         throw new Error(payload?.message || 'Image upload failed.');
       }
-      markConnected();
       return payload;
     },
-    [markConnected, syncAuthError],
+    [onUnauthorized, syncAuthError],
   );
 
   const importReferenceImage = useCallback(
@@ -586,9 +687,13 @@ export function useAgent() {
       const res = await fetch('/api/agent/import-reference', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
         body: JSON.stringify({ url, name, mimeType }),
       });
 
+      if (res.status === 401) {
+        onUnauthorized?.();
+      }
       const payload = await res.json();
       if (!res.ok) {
         if (payload?.code) {
@@ -605,7 +710,7 @@ export function useAgent() {
       }
       return payload;
     },
-    [syncAuthError],
+    [onUnauthorized, syncAuthError],
   );
 
   const runPlan = useCallback(
@@ -614,6 +719,11 @@ export function useAgent() {
         planId: string;
         conversationId: string;
         expectedRevision?: number;
+        boardId?: string;
+        assistantMessageId?: string;
+        prompt?: string;
+        mode?: GenerationMode;
+        aspectRatio?: AspectRatioOption;
       },
       callbacks: StreamCallbacks,
     ) => {
@@ -625,40 +735,44 @@ export function useAgent() {
       setIsStreaming(true);
       setTrackedResponseId(null);
 
-      let completed = false;
       try {
         const response = await fetch('/api/agent/plan/run', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
+          credentials: 'same-origin',
           body: JSON.stringify({
             planId: params.planId,
             conversationId: params.conversationId,
             expectedRevision: params.expectedRevision ?? 1,
+            boardId: params.boardId,
+            assistantMessageId: params.assistantMessageId,
+            prompt: params.prompt,
+            mode: params.mode,
+            aspectRatio: params.aspectRatio,
           }),
           signal: controller.signal,
         });
 
-        await consumeSseStream(response, {
-          onSnapshot: (snapshot) => {
-            markConnected();
-            if (snapshot.id) {
-              setTrackedResponseId(snapshot.id);
-            }
-            callbacks.onSnapshot(snapshot);
+        await consumeSseStream(
+          response,
+          {
+            onSnapshot: (snapshot) => {
+              markConnected(snapshot.executionMode === 'direct' ? 'direct' : 'agent');
+              if (snapshot.id) {
+                setTrackedResponseId(snapshot.id);
+              }
+              callbacks.onSnapshot(snapshot);
+            },
+            onError: (err) => {
+              syncAuthError(err);
+              callbacks.onError(err);
+            },
+            onDone: (meta) => {
+              callbacks.onDone(meta);
+            },
           },
-          onError: (err) => {
-            completed = true;
-            syncAuthError(err);
-            callbacks.onError(err);
-          },
-          onDone: () => {
-            completed = true;
-            callbacks.onDone();
-          },
-        });
-        if (!completed) {
-          callbacks.onDone();
-        }
+          onUnauthorized,
+        );
       } catch (err) {
         if ((err as Error)?.name !== 'AbortError') {
           callbacks.onError({
@@ -678,8 +792,60 @@ export function useAgent() {
         setTrackedResponseId(null);
       }
     },
-    [markConnected, setTrackedResponseId, syncAuthError],
+    [markConnected, onUnauthorized, setTrackedResponseId, syncAuthError],
   );
+
+  const saveSessionFalKey = useCallback(
+    async (falKey: string): Promise<{ ok: boolean; error?: string }> => {
+      try {
+        const res = await fetch('/api/auth/fal-key', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'same-origin',
+          body: JSON.stringify({ falKey }),
+        });
+        if (res.status === 401) {
+          onUnauthorized?.();
+          return { ok: false, error: 'Session expired. Please sign in again.' };
+        }
+        const payload = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          return {
+            ok: false,
+            error: String(payload?.message || 'Could not save custom fal.ai API key.'),
+          };
+        }
+        await refreshHealth(true);
+        return { ok: true };
+      } catch {
+        return { ok: false, error: 'Network error while saving your API key.' };
+      }
+    },
+    [onUnauthorized, refreshHealth],
+  );
+
+  const clearSessionFalKey = useCallback(async (): Promise<{
+    ok: boolean;
+    error?: string;
+  }> => {
+    try {
+      const res = await fetch('/api/auth/fal-key', {
+        method: 'DELETE',
+        credentials: 'same-origin',
+      });
+      if (res.status === 401) {
+        onUnauthorized?.();
+        return { ok: false, error: 'Session expired. Please sign in again.' };
+      }
+      if (!res.ok) {
+        return { ok: false, error: 'Could not clear custom fal.ai API key.' };
+      }
+      await refreshHealth(true);
+      return { ok: true };
+    } catch {
+      return { ok: false, error: 'Network error while clearing your API key.' };
+    }
+  }, [onUnauthorized, refreshHealth]);
 
   return useMemo(
     () => ({
@@ -688,6 +854,8 @@ export function useAgent() {
       isStreaming,
       activeResponseId,
       refreshHealth,
+      saveSessionFalKey,
+      clearSessionFalKey,
       runStream,
       runPlan,
       submitAnswer,
@@ -703,6 +871,8 @@ export function useAgent() {
       isStreaming,
       activeResponseId,
       refreshHealth,
+      saveSessionFalKey,
+      clearSessionFalKey,
       runStream,
       runPlan,
       submitAnswer,

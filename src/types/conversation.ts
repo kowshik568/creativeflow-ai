@@ -9,6 +9,7 @@ import type {
   AgentPlanSnapshot,
   AgentProvider,
   AgentStatus,
+  AspectRatioOption,
   GenerationMode,
   MediaAsset,
 } from './agent';
@@ -38,9 +39,10 @@ export interface ChatMessage {
   role: 'user' | 'assistant';
   content: string;
   mode: GenerationMode;
+  aspectRatio?: AspectRatioOption;
   createdAt: number;
   attachments?: MessageAttachment[];
-  // Assistant execution metadata derived from the official fal Agent SDK
+  // Assistant execution metadata derived from the official fal Agent SDK or Direct Mode
   provider?: AgentProvider;
   responseId?: string;
   status?: AgentStatus;
@@ -69,13 +71,19 @@ export interface Conversation {
   updatedAt: number;
   falConversationId?: string;
   lastMode: GenerationMode;
+  aspectRatio?: AspectRatioOption;
   skillTitle?: string;
   projectReferences?: ProjectReference[];
   messages: ChatMessage[];
+  previewUrl?: string | null;
+  imageCount?: number;
+  videoCount?: number;
+  messageCount?: number;
 }
 
 export interface WorkspaceSettings {
   defaultMode: GenerationMode;
+  defaultAspectRatio?: AspectRatioOption;
   askClarifications: boolean;
   reviewBeforeGenerating: boolean;
   studioBackdrop: 'celestial' | 'minimal';
@@ -84,15 +92,14 @@ export interface WorkspaceSettings {
 }
 
 export type WorkspaceView =
-  | 'chat'
-  | 'projects'
-  | 'skills'
-  | 'images'
-  | 'videos'
-  | 'saved';
+  | 'board'
+  | 'boards'
+  | 'ideas'
+  | 'skills';
 
 export interface ToastItem {
   id: string;
   message: string;
   tone: 'default' | 'success' | 'error';
 }
+

@@ -3,11 +3,14 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
+  FAL_DIRECT_ENDPOINTS,
   FAL_SDK_NAME,
   FAL_SDK_VERSION,
   FalConfigError,
   FalMalformedKeyError,
+  buildDirectEndpointPlan,
   classifyLiveProbeOutcome,
+  deriveExecutionMode,
   formatAgentError,
   getServerFalClient,
   isAllowedDownloadContentType,
@@ -15,6 +18,7 @@ import {
   isFalConfigured,
   isRealFalArtifactId,
   isValidResourceId,
+  normalizeDirectResultToSnapshot,
   probeFalConnection,
   recordFalAuthStatus,
   resetFalAuthProbeCache,
@@ -350,4 +354,165 @@ test('verifyImageMagicBytes validates PNG and JPEG headers and rejects plain tex
 
   const fakeText = Buffer.from('not really a png image at all');
   assert.equal(verifyImageMagicBytes(fakeText, 'image/png'), false);
+});
+
+test('deriveExecutionMode maps CONNECTED to agent, configured 403 to direct, and error states to unavailable', () => {
+  assert.equal(deriveExecutionMode('CONNECTED', true), 'agent');
+  assert.equal(deriveExecutionMode('INSUFFICIENT_PERMISSIONS', true), 'direct');
+  assert.equal(deriveExecutionMode('INSUFFICIENT_PERMISSIONS', false), 'unavailable');
+  assert.equal(deriveExecutionMode('INVALID_KEY', true), 'unavailable');
+  assert.equal(deriveExecutionMode('NOT_CONFIGURED', false), 'unavailable');
+  assert.equal(deriveExecutionMode('SERVICE_UNAVAILABLE', true), 'unavailable');
+});
+
+test('buildDirectEndpointPlan selects image, image-to-image, text-to-video, and image-to-video fal endpoints safely', () => {
+  const txtImg = buildDirectEndpointPlan('image', 'Editorial watch studio shot');
+  assert.equal(txtImg.endpointId, FAL_DIRECT_ENDPOINTS.textToImage);
+  assert.equal(txtImg.input.prompt, 'Editorial watch studio shot');
+
+  const img2img = buildDirectEndpointPlan('image', 'Warm rim lighting', [
+    'https://evil.example.com/blocked.png',
+    'https://v3b.fal.media/files/ref.png',
+  ]);
+  assert.equal(img2img.endpointId, FAL_DIRECT_ENDPOINTS.imageToImage);
+  assert.equal(img2img.input.image_url, 'https://v3b.fal.media/files/ref.png');
+
+  const txtVid = buildDirectEndpointPlan('video', 'Slow camera orbit around glass bottle');
+  assert.equal(txtVid.endpointId, FAL_DIRECT_ENDPOINTS.textToVideo);
+
+  const img2vid = buildDirectEndpointPlan('video', 'Gentle steam rising', [
+    'https://v3b.fal.media/files/hero.png',
+  ], '9:16');
+  assert.equal(img2vid.endpointId, FAL_DIRECT_ENDPOINTS.imageToVideo);
+  assert.equal(img2vid.input.image_url, 'https://v3b.fal.media/files/hero.png');
+  assert.equal(img2vid.input.aspect_ratio, undefined);
+
+  const portraitImg = buildDirectEndpointPlan('image', 'Vertical portrait', [], '9:16');
+  assert.equal(portraitImg.input.image_size, 'portrait_16_9');
+
+  const squareImg = buildDirectEndpointPlan('image', 'Square editorial still', [], '1:1');
+  assert.equal(squareImg.input.image_size, 'square_hd');
+
+  const wideImg = buildDirectEndpointPlan('image', 'Wide cinema frame', [], '16:9');
+  assert.equal(wideImg.input.image_size, 'landscape_16_9');
+});
+
+test('normalizeDirectResultToSnapshot converts direct image and video outputs into valid AgentSnapshot media artifacts', () => {
+  const imgSnapshot = normalizeDirectResultToSnapshot({
+    responseId: 'direct_1',
+    mode: 'image',
+    endpointId: FAL_DIRECT_ENDPOINTS.textToImage,
+    data: {
+      images: [
+        {
+          url: 'https://v3b.fal.media/files/direct-img.png',
+          width: 1024,
+          height: 768,
+          content_type: 'image/png',
+        },
+      ],
+    },
+    requestId: 'req_img_1',
+    startedAt: 1_700_000_000_000,
+    sequenceNumber: 3,
+  });
+
+  assert.equal(imgSnapshot.executionMode, 'direct');
+  assert.equal(imgSnapshot.status, 'completed');
+  assert.equal(imgSnapshot.final_artifacts.length, 1);
+  assert.equal(
+    imgSnapshot.final_artifacts[0].files?.[0]?.url,
+    'https://v3b.fal.media/files/direct-img.png',
+  );
+  assert.equal(isRealFalArtifactId(imgSnapshot.final_artifacts[0].id), false);
+
+  const vidSnapshot = normalizeDirectResultToSnapshot({
+    responseId: 'direct_2',
+    mode: 'video',
+    endpointId: FAL_DIRECT_ENDPOINTS.textToVideo,
+    data: {
+      video: {
+        url: 'https://v3b.fal.media/files/direct-vid.mp4',
+        content_type: 'video/mp4',
+      },
+    },
+    requestId: 'req_vid_1',
+    startedAt: 1_700_000_000_000,
+    sequenceNumber: 4,
+  });
+
+  assert.equal(vidSnapshot.executionMode, 'direct');
+  assert.equal(vidSnapshot.final_artifacts[0].media_type, 'video');
+  assert.equal(
+    vidSnapshot.final_artifacts[0].files?.[0]?.url,
+    'https://v3b.fal.media/files/direct-vid.mp4',
+  );
+
+  assert.throws(() =>
+    normalizeDirectResultToSnapshot({
+      responseId: 'direct_3',
+      mode: 'image',
+      endpointId: FAL_DIRECT_ENDPOINTS.textToImage,
+      data: { images: [{ url: 'https://untrusted.example.com/img.png' }] },
+      startedAt: 1_700_000_000_000,
+      sequenceNumber: 1,
+    }),
+  );
+});
+
+test('formatAgentError extracts upstream body.detail for 402, billing 403, permission 403, and 422 validation errors while redacting secrets', () => {
+  const originalKey = process.env.FAL_KEY;
+  process.env.FAL_KEY = 'keytest123:supersecretvalue9876';
+
+  try {
+    const paymentErr = Object.assign(new Error('Payment Required'), {
+      status: 402,
+      body: { detail: 'Insufficient balance to run model' },
+    });
+    const formatted402 = formatAgentError(paymentErr);
+    assert.equal(formatted402.code, 'FAL_INSUFFICIENT_CREDITS');
+    assert.equal(formatted402.httpStatus, 402);
+    assert.equal(formatted402.connectionStatus, 'UNKNOWN_ERROR');
+    assert.match(formatted402.message, /Insufficient balance to run model/);
+
+    const billing403 = Object.assign(new Error('Forbidden'), {
+      status: 403,
+      body: { detail: 'Exhausted balance. User is locked. Top up at fal.ai.' },
+    });
+    const formattedBilling403 = formatAgentError(billing403);
+    assert.equal(formattedBilling403.code, 'FAL_INSUFFICIENT_CREDITS');
+    assert.equal(formattedBilling403.httpStatus, 403);
+    assert.equal(formattedBilling403.connectionStatus, 'UNKNOWN_ERROR');
+    assert.match(formattedBilling403.message, /Exhausted balance/);
+
+    const perm403 = Object.assign(new Error('Forbidden'), {
+      status: 403,
+      body: { detail: 'Key leaked supersecretvalue9876 lacks AGENT preset' },
+    });
+    const formattedPerm403 = formatAgentError(perm403);
+    assert.equal(formattedPerm403.code, 'FAL_INSUFFICIENT_PERMISSIONS');
+    assert.equal(formattedPerm403.httpStatus, 403);
+    assert.equal(formattedPerm403.connectionStatus, 'INSUFFICIENT_PERMISSIONS');
+    assert.ok(!formattedPerm403.message.includes('supersecretvalue9876'));
+    assert.match(formattedPerm403.message, /\[REDACTED\]/);
+
+    const validation422 = Object.assign(new Error('Unprocessable Entity'), {
+      status: 422,
+      body: {
+        detail: [
+          {
+            loc: ['body', 'image_size'],
+            msg: "Input should be 'portrait_16_9' or 'landscape_16_9'",
+          },
+        ],
+      },
+    });
+    const formatted422 = formatAgentError(validation422);
+    assert.equal(formatted422.code, 'FAL_VALIDATION_ERROR');
+    assert.equal(formatted422.httpStatus, 422);
+    assert.match(formatted422.message, /image_size: Input should be 'portrait_16_9'/);
+  } finally {
+    if (originalKey === undefined) delete process.env.FAL_KEY;
+    else process.env.FAL_KEY = originalKey;
+  }
 });

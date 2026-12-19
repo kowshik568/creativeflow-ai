@@ -58,7 +58,7 @@ export function ChatThread({
   }, [messages.length, streamingMessageId]);
 
   return (
-    <div className="mx-auto w-full max-w-3xl space-y-8 px-4 py-6 sm:px-6 sm:py-8">
+    <div className="mx-auto w-full max-w-3xl space-y-8 px-4 pb-10 pt-6 sm:px-6 sm:pb-12 sm:pt-8">
       {messages.map((msg) => (
         <Message
           key={msg.id}

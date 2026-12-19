@@ -10,7 +10,7 @@
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
-    "test": "tsx --test src/lib/agentUtils.test.ts src/lib/storage.test.ts src/lib/fal.test.ts src/lib/mediaPipeline.test.ts src/lib/server.test.ts"
+    "test": "tsx --test src/lib/agentUtils.test.ts src/lib/storage.test.ts src/lib/fal.test.ts src/lib/mediaPipeline.test.ts src/lib/auth.test.ts src/lib/db.test.ts src/lib/server.test.ts"
   },
   "dependencies": {
     "@fal-ai/client": "1.11.0-alpha.4",
